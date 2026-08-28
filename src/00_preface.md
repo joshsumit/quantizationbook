@@ -1,38 +1,33 @@
 # Preface
 
-Quantization is often treated as a mathematical abstraction—a set of formulas designed to bound rounding errors. While this theoretical foundation is essential, it frequently overlooks the practical complexities of deploying models on physical silicon. In a production environment, quantization is a systems engineering challenge that spans number formats, memory hierarchies, and vendor-specific hardware constraints.
+Quantization changes how a model represents and computes with numbers. Instead of carrying every value in a high-precision format, a quantized model represents selected values with a smaller set of discrete levels, often using 8-bit integers or newer low-precision floating-point formats. The result can be substantially lower memory traffic, smaller model storage, and faster inference. The distributions of the model's weights and activations, the operators in the model, and the instructions supported by the target processor determine the benefits a deployment can achieve.
 
-This book provides a path from first principles to hardware-aware implementation. The objective is to explain the underlying mechanics of these algorithms, why they fail in specific scenarios, and how hardware actually processes low-precision data. By addressing quantization as a primary architectural constraint rather than a post-processing step, we can develop models that are both efficient and functionally robust on real-world accelerators.
+This book develops a hardware-aware understanding of quantization, from its numerical foundations to its behavior in production systems. It explains how quantized representations work, where error enters a computation, how common methods behave under different conditions, and how to diagnose their outcomes. This book focuses on developing models with predictable accuracy, latency, memory consumption, and energy use on their target hardware.
 
-The idea for this book came from a recurring frustration. I kept watching teams quantize models, observe a mysterious accuracy collapse, and then either abandon the effort or brute-force their way through it with no real understanding of what went wrong. The tooling was there. The papers were there. What was missing was a single, coherent path from first principles to deployed model — one that explained not just *what* to do, but *why* it works, *where* it breaks, and *what the hardware actually does* with the numbers you give it.
 
 ## What This Book Covers
 
 The book is organized in six parts:
 
-**Part I (Chapters 1–4)** builds the foundations: what quantization is, how scale and zero-point define the mapping, and why hardware constraints — not mathematical elegance — dictate the rules of the game.
+**Part I (Chapters 1–4)** builds the foundations: what quantization represents, how scale and zero-point define the mapping, and why the capabilities of the target hardware constrain the formats and operations a deployment can use.
 
-**Part II (Chapters 5–8)** traces the anatomy of quantization error: where it is born, how it propagates through the operator graph, how requantization amplifies it, and how operator fusion reshapes the entire computation.
+**Part II (Chapters 5–8)** traces the anatomy of quantization error: where it is introduced, how it propagates through an operator graph, how requantization changes its effect, and how operator fusion changes both the graph and the available implementation choices.
 
-**Part III (Chapters 9–12)** covers the practitioner's core toolkit: calibration, post-training quantization, quantization-aware training, and mixed-precision strategies.
+**Part III (Chapters 9–12)** covers the practitioner's core toolkit: calibration and observers, post-training quantization, quantization-aware training, and dynamic or mixed-precision strategies.
 
-**Part IV (Chapters 13–15)** is the diagnostic section. It catalogs failure patterns, explains why transformer architectures are uniquely hostile to quantization, and walks through techniques like SmoothQuant that tame outlier distributions.
+**Part IV (Chapters 13–15)** covers diagnostics. It catalogs recurring failure patterns, examines why transformer workloads present distinctive quantization challenges, and explains methods such as SmoothQuant for managing outlier distributions.
 
-**Part V (Chapters 16–19)** covers the modern frontier: weight-only and group-wise quantization, GPTQ, AWQ, the KV-cache bottleneck in large language models, and the FP8 format that is reshaping data-center inference.
+**Part V (Chapters 16–19)** covers current approaches to large-model inference: weight-only and group-wise quantization, GPTQ and AWQ, the KV-cache bottleneck in large language models, and FP8 formats used in modern data-center systems.
 
-**Part VI (Chapters 20–21)** walks two real vendor stacks end to end — Qualcomm for on-device deployment, NVIDIA for data-center inference — because quantization is never finished until the model runs on actual silicon.
+**Part VI (Chapters 20–21)** follows two vendor stacks from model preparation to deployment: Qualcomm for on-device inference and NVIDIA for data-center inference. The examples make the central point concrete: quantization is a deployment result only when the compiled model runs correctly and efficiently on its target hardware.
 
 Two appendices close the book: a toolkit map linking every major framework to its quantization capabilities, and a full numeric walkthrough that traces a single model from floating-point training to quantized deployment.
 
 ## Who This Book Is For
 
-This book is for engineers who deploy models. If you train models but never think about what happens after `model.eval()`, this book will change how you think about that boundary. If you already work in deployment and have been bitten by quantization failures you couldn't diagnose, this book will give you the vocabulary and the mental model to fix them.
+This book is for engineers who take models from training into production. It is useful to practitioners who need to choose a representation, prepare calibration data, interpret accuracy changes, or understand why a nominally quantized model falls short of its latency or memory target. It is equally useful to researchers and model developers who want to account for deployment constraints during model development and evaluation.
 
 No prior knowledge of quantization is assumed. Familiarity with deep learning fundamentals — tensors, layers, loss functions, gradient descent — is expected.
-
-## A Note on Style
-
-This book leads with hardware, not with math. It measures cost in picojoules and milliseconds before it ever measures cost in loss points. Every claim is grounded in specific numbers, specific formats, specific silicon. Where there is a choice between elegance and utility, utility wins.
 
 ---
 
