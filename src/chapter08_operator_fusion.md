@@ -1,22 +1,20 @@
-﻿# Chapter 8: Operator Fusion
+﻿# Chapter 8: Operator Fusion and Boundary Reduction
 
-In this chapter, we quantize intermediate activations and study how fusion changes where quantization happens.
+This chapter examines how operator fusion changes the quantization of intermediate activations.
 
-## The Direct Remedy
+## Fusion Objective
 
-Requantization at every boundary compounds error â€” and the number of boundaries is fixed by the graph topology. The primary mechanism for reducing that count is *fusion* â€” merging consecutive operators into a single fused operator so that intermediate boundaries disappear entirely.
+Each requantization boundary adds a rounding and clamping event. *Fusion* merges consecutive operators into one operator and removes intermediate boundaries.
 
-Fusion is not an optimization in the performance-tuning sense. It is a structural transformation that changes the number of times values are rounded and clamped. Fused and unfused versions of the same model produce numerically different results â€” fusion changes where rounding and clamping occur (and how many times), so the numerics differ even when the underlying real-valued computation is logically equivalent.
-
-*Accuracy pattern: Cumulative Rounding Noise â€” every removed boundary removes one rounding+clamp event. Runtime pattern: Fusion Loss â€” when fusion fails, boundaries remain.*
+Fusion changes where and how often the graph rounds and clamps values. Fused and unfused versions of the same model therefore produce different finite-precision results, even when both represent the same real-valued computation. This behavior maps to two recurring patterns: Cumulative Rounding Noise, where each removed boundary removes one rounding-and-clamping event, and Fusion Loss, where unsupported fusion leaves extra intermediate boundaries.
 
 ---
 
-## What Fusion Does
+## Fused Execution
 
-Consider three consecutive operations: Conv â†’ BatchNorm â†’ ReLU.
+Consider three consecutive operations: Conv -> BatchNorm -> ReLU.
 
-> **ðŸ“Š INSERT DIAGRAM: Fusion Before and After â€” Conv-BN-ReLU**
+> **INSERT DIAGRAM: Fusion Before and After: Conv-BN-ReLU**
 >
 > Two side-by-side execution flow diagrams:
 >
@@ -24,154 +22,146 @@ Consider three consecutive operations: Conv â†’ BatchNorm â†’ ReLU.
 > UNFUSED (2 boundaries):                    FUSED (1 boundary):
 >
 > int8 input                                 int8 input
->   â”‚                                          â”‚
+>   |                                          |
 >   v                                          v
-> [Conv] â†’ int32 acc                         â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
->   â”‚                                        â”‚ Conv+BN+ReLU    â”‚
->   v  â† Boundary 1 (requant)               â”‚ (single kernel) â”‚
-> int8                                       â”‚ int32 acc       â”‚
->   â”‚                                        â”‚ â†’ BN (folded)   â”‚
->   v                                        â”‚ â†’ ReLU (fused)  â”‚
-> [BN] â†’ int32 acc                           â””â”€â”€â”€â”€â”€â”€â”€â”€â”¬â”€â”€â”€â”€â”€â”€â”€â”€â”˜
->   â”‚                                                â”‚
->   v  â† Boundary 2 (requant)                       v  â† Only 1 boundary
+> [Conv] -> int32 acc                        +------------------+
+>   |                                        | Conv+BN+ReLU     |
+>   v  <- Boundary 1 (requant)               | (single kernel)  |
+> int8                                       | int32 acc        |
+>   |                                        | -> BN (folded)   |
+>   v                                        | -> ReLU (fused)  |
+> [BN] -> int32 acc                          +---------+--------+
+>   |                                                  |
+>   v  <- Boundary 2 (requant)                         v  <- Only 1 boundary
 > int8                                             int8 output
->   â”‚
+>   |
 >   v
-> [ReLU] (clamp, no requant)
->   â”‚
+> [ReLU] (clamp only)
+>   |
 > int8 output
 >
 > Error: 2 rounding events                   Error: 1 rounding event
 > Memory: 3 read/write round-trips           Memory: 1 read/write round-trip
 > ```
 >
-> Annotate: "Fusion eliminates 1 of 2 rounding events and 2 of 3 memory round-trips. The numerics of the unfused and fused paths are different â€” fused is more accurate."
+> Annotate: "Fusion eliminates 1 of 2 rounding events and 2 of 3 memory round-trips. The fused path usually stays closer to the floating-point result."
 
 **Unfused execution:**
 
-1. Conv: int8 inputs â†’ int32 accumulator
-2. **Boundary 1**: int32 â†’ int8 (requantize)
-3. BatchNorm: int8 â†’ int32 accumulator (scale and shift, or BN folded into Conv parameters where applicable)
-4. **Boundary 2**: int32 â†’ int8 (requantize)
-5. ReLU: int8 â†’ int8 (clamp negatives to zero)
+1. Conv: int8 inputs -> int32 accumulator
+2. **Boundary 1**: int32 -> int8 (requantize)
+3. BatchNorm: int8 -> int32 accumulator (scale and shift, or BN folded into Conv parameters where applicable)
+4. **Boundary 2**: int32 -> int8 (requantize)
+5. ReLU: int8 -> int8 (clamp negative values to zero)
 
-Two requantization boundaries. Two rounds of rounding and clamping. Two sites where information is lost.
+The unfused path contains two requantization boundaries and two rounding-and-clamping events.
 
 **Fused execution:**
 
-1. Conv-BN-ReLU (single fused operator): int8 inputs â†’ int32 accumulator â†’ batch norm scaling applied in int32 â†’ ReLU applied in int32
-2. **Boundary 1**: int32 â†’ int8 (requantize)
+1. Conv-BN-ReLU (single fused operator): int8 inputs -> int32 accumulator -> batch normalization in int32 -> ReLU in int32
+2. **Boundary 1**: int32 -> int8 (requantize)
 
-One boundary instead of two. The int32 accumulator passes through convolution, batch normalization, and ReLU without ever being compressed to int8 in between. The intermediate values maintain int32 precision throughout.
+The fused path has one boundary instead of two. The int32 accumulator retains its precision through convolution, batch normalization, and ReLU.
 
-The fused operator produces the same real-valued result as the unfused sequence in exact arithmetic. But the intermediate requantization steps are eliminated, and that changes the numerical result â€” because every requantization step that is removed is a rounding operation that no longer corrupts the signal.
+The fused operator produces the same real-valued result as the unfused sequence in exact arithmetic. Removing intermediate requantization changes the finite-precision result by reducing rounding operations.
 
 ---
 
-## The Numerical Difference
+## Numerical Effects of Fusion
 
-To see why this matters, trace a concrete value through both paths.
+The following example traces one value through both paths.
 
-Suppose the Conv layer produces an int32 accumulator value of 47,382 for a particular output position. Under unfused execution:
+Suppose the Conv layer produces an int32 accumulator value of 47,382 at one output position. Under unfused execution:
 
 **Boundary 1** (after Conv): \\(47{,}382\\) rescales and rounds to int8 value \\(126\\).
 
-BatchNorm then operates on this int8 value \\(126\\). Suppose BN's scale and shift produce an int32 accumulator of \\(8{,}241\\).
+BatchNorm operates on int8 value \\(126\\). Its scale and shift produce an int32 accumulator of \\(8{,}241\\).
 
 **Boundary 2** (after BN): \\(8{,}241\\) rescales and rounds to int8 value \\(93\\).
 
-ReLU passes 93 through unchanged (positive value).
+ReLU preserves the positive value, producing final int8 output \\(93\\).
 
-Final output: int8 value \\(93\\).
-
-Under fused execution, the same Conv produces int32 value \\(47{,}382\\). BN's scale and shift are applied directly to this int32 value, producing int32 value \\(8{,}247\\) (different from 8,241 because the input was not rounded to int8 first). ReLU passes it through.
+Under fused execution, Conv produces int32 value \\(47{,}382\\). BN applies its scale and shift directly to this accumulator and produces \\(8{,}247\\), because the path omits the intermediate int8 rounding. ReLU preserves the positive value.
 
 **Single boundary**: \\(8{,}247\\) rescales and rounds to int8 value \\(93\\).
 
-In this case the final outputs happen to match. But change the numbers slightly â€” as happens across thousands of output positions â€” and the unfused path produces values that differ from the fused path by one or two int8 steps. Across an entire layer, these differences accumulate. Across an entire model, they compound.
-
-The fused result is closer to the float32 reference because it rounds once instead of three times. Every eliminated boundary is a rounding operation that no longer distorts the signal.
+The final outputs match for these values. Other positions can differ by one or two int8 steps. The fused path usually stays closer to the float32 reference because it performs fewer rounding operations, and these differences can accumulate across layers.
 
 ---
 
 ## Scale Alignment at Elementwise Operations
 
-Fusion eliminates boundaries between operators that form a chain. But not all operator combinations can be fused. Elementwise operations â€” addition, concatenation, residual connections â€” require all inputs to share the same scale and zero-point.
+Fusion eliminates boundaries within supported operator chains. Elementwise operations such as addition, concatenation, and residual merges require all inputs to share the same scale and zero-point.
 
-Consider a residual addition: the main path and the skip connection meet at an elementwise add. If the main path has output scale \\(S_1 = 0.042\\) and the skip connection has output scale \\(S_2 = 0.037\\), the integers from the two paths represent different real values per step. Adding them directly would be meaningless â€” it would be like adding a measurement in inches to a measurement in centimeters.
+Consider a residual addition where the main path has output scale \\(S_1 = 0.042\\) and the skip path has output scale \\(S_2 = 0.037\\). Their integer codes represent different real values per step, so addition requires a common quantized domain.
 
-To make the addition valid, one or both paths must be *rescaled* to a common scale before the add. This rescaling is itself a requantization step â€” it introduces rounding and clamping. The boundary that fusion was supposed to eliminate reappears at the merge point.
+Before addition, one or both paths must rescale to a common domain. This requantization adds rounding and clamping at the merge point.
 
-This is the scale alignment invariant: **an integer-only elementwise add requires all inputs to have identical \\((S, Z)\\) parameters.** When scales mismatch, the compiler must insert a rescale (requantization) or fall back to a higher-precision path â€” either way adding a boundary that increases error.
+The scale alignment invariant requires identical \\((S, Z)\\) parameters for all inputs to an integer-only elementwise addition. A mismatch makes the compiler insert a requantization step or select a higher-precision path, adding a conversion boundary. This creates two recurring outcomes: Distribution Mismatch, where a shared scale allocates levels to one branch's unused range, and Silent Fallback, where a backend routes quantized addition through floating-point execution.
 
-*Accuracy pattern: Distribution Mismatch â€” forcing a common scale may waste budget on one branch's unused range. Runtime pattern: Silent Fallback â€” if the quantized add is unsupported, the runtime falls back to float.*
-
-In architectures with many residual connections â€” ResNets, transformers â€” every skip connection is a potential site for scale mismatch. If the scales of the main and residual paths diverge, each residual addition injects a rescale boundary. A 50-layer ResNet with 25 residual blocks can gain up to 25 additional boundaries from scale mismatch alone (worst case, pre-fusion).
+ResNets and transformers contain many residual connections. Divergent main-path and skip-path scales add a rescale boundary at each residual merge. Before fusion, a 50-layer ResNet with 25 residual blocks can therefore gain up to 25 additional boundaries.
 
 ---
 
-## Fusion Determines What to Calibrate
+## Fusion and Calibration Boundaries
 
-The decision of which operators to fuse must be made *before* calibration (Chapter 9), because fusion changes the graph that will actually execute.
+Operator fusion must precede calibration (Chapter 9) because fusion defines the execution graph.
 
-In the unfused graph, there is an intermediate int8 tensor between Conv and BatchNorm. An observer placed there would collect statistics about that tensor's range. In the fused graph, that tensor does not exist â€” the int32 accumulator flows directly through BN without materializing an int8 intermediate.
+The unfused graph contains an intermediate int8 tensor between Conv and BatchNorm, where an observer can collect range statistics. The fused graph passes the int32 accumulator directly through BatchNorm and omits that intermediate tensor.
 
-If calibration is performed on the unfused graph but execution uses the fused graph, the collected scales correspond to boundaries that no longer exist. The calibration data is for a graph that is not the one being executed. This mismatch can produce incorrect scales at the boundaries that do exist â€” scales that were never directly observed.
+Calibrating the unfused graph produces scales for its boundaries. Reusing those scales in the fused execution graph can assign unobserved or incorrect ranges to the remaining boundaries.
 
-The rule is straightforward: calibrate the fused graph, not the original. The observer placement must match the execution graph. Observer placement is part of the compilation artifact â€” changing fusion changes which tensors exist and therefore what can be observed.
-
-*Accuracy pattern: Calibration Mismatch â€” calibrating an unfused graph but executing a fused graph produces scales for boundaries that no longer exist.*
+Calibration must use the fused execution graph. Fusion determines which tensors exist, and observer placement must match those tensors.
+This dependency defines Calibration Mismatch: calibrating a different graph produces scales for the wrong boundaries.
 
 ---
 
-## What Hardware Provides
+## Hardware Fusion Support
 
-Fusion is not a compiler trick that works on any operator sequence. Hardware backends provide a fixed set of *fusion recipes* â€” specific operator patterns that they can execute as a single fused kernel.
+Hardware backends provide *fusion recipes*, specific operator patterns that execute as one fused kernel.
 
 Common supported fusions include:
-- Conv â†’ BatchNorm â†’ ReLU (as seen above)
-- Conv â†’ ReLU
-- Linear â†’ ReLU
-- Conv â†’ Add (for residual connections, when scales are already aligned)
+- Conv -> BatchNorm -> ReLU (as seen above)
+- Conv -> ReLU
+- Linear -> ReLU
+- Conv -> Add (for residual connections, when scales are already aligned)
 
-Operator sequences that do not match a supported recipe remain unfused. The intermediate boundaries remain. The rounding error remains.
+Unsupported operator sequences remain unfused, retaining their intermediate boundaries and rounding operations.
 
-A fused kernel executes as a single kernel launch â€” one memory read for the inputs, one memory write for the outputs, no intermediate materialization. An unfused sequence often forces writing the intermediate int8 tensor to memory and reading it back for each subsequent operation. The cost is not just computational â€” each memory round trip consumes bandwidth, which is the bottleneck established in Chapter 1.
+A fused kernel uses one launch, reads its inputs once, writes its outputs once, and omits intermediate materialization. An unfused sequence writes and rereads intermediate int8 tensors between operations. Each round trip consumes memory bandwidth, the limiting resource described in Chapter 1.
 
-**Concrete memory cost of unfused execution.** For a Conv layer producing a [1, 256, 56, 56] activation tensor in int8 (0.8 MB), unfused Conv â†’ BN â†’ ReLU requires: write after Conv (0.8 MB), read for BN (0.8 MB), write after BN (0.8 MB), read for ReLU (0.8 MB), write after ReLU (0.8 MB), plus one final read by the next layer (0.8 MB). Total: 6 memory transactions Ã— 0.8 MB = 4.8 MB. Fused Conv-BN-ReLU: write once (0.8 MB), read once by next layer (0.8 MB). Total: 1.6 MB. The unfused path moves 3Ã— more data for the same computation. At 900 GB/s, the unfused overhead is \\((4.8 - 1.6) / 900{,}000 \approx 3.6\\) Âµs per layer. Across 50 layers in a ResNet: 180 Âµs of pure bandwidth waste.
+**Concrete memory cost of unfused execution.** For a Conv layer producing a [1, 256, 56, 56] int8 activation tensor (0.8 MB), unfused Conv -> BN -> ReLU performs six 0.8 MB transactions: write after Conv, read and write for BN, read and write for ReLU, and read by the next layer. These transactions move 4.8 MB. Fused Conv-BN-ReLU writes once and the next layer reads once, moving 1.6 MB. The unfused path moves three times more data. At 900 GB/s, the additional 3.2 MB requires approximately \\((4.8 - 1.6) / 900{,}000 \approx 3.6\\) microseconds per layer, or 180 microseconds across 50 layers.
 
 ---
 
 ## Fusion in the Weight-Only Regime
 
-Everything above assumes full integer quantization: int8 inputs, int8 weights, int32 accumulators, and int8 outputs. The boundary rules and fusion benefits follow from this pipeline. But in weight-only quantization (Chapter 16), the picture changes fundamentally.
-(Weight-only means only weights are quantized, while activations stay in floating-point.)
+The preceding sections assume full integer quantization with int8 inputs, int8 weights, int32 accumulators, and int8 outputs. Weight-only quantization (Chapter 16) quantizes weights while retaining floating-point activations, which changes the role of fusion.
 
-In weight-only mode, weights are stored in int4 or int8 but are dequantized to float16 *inside the kernel* before the matrix multiply. The matmul itself runs in float16. Activations are never quantized. The output is float16.
+In weight-only mode, the model stores weights in int4 or int8 and dequantizes them to float16 inside the matrix-multiplication kernel. The kernel consumes and produces floating-point activations.
 
 This means:
 
-- There is no int32 accumulator domain. Accumulation happens in float16 (or float32 on some hardware).
-- There are no activation-domain requantization boundaries. The output is already in float16 â€” no int32â†’int8 conversion is needed because activations remain floating-point throughout.
-- The boundary count from this chapter is irrelevant. A 50-layer model with weight-only quantization has zero requantization boundaries in the sense defined by Chapters 6â€“7.
+- Accumulation uses float16 or float32 instead of an int32 accumulator domain.
+- Floating-point activations remove int32-to-int8 requantization boundaries.
+- A weight-only model therefore has zero activation requantization boundaries as defined in Chapters 6-7.
 
-Fusion still matters for weight-only models, but for a different reason: it reduces the number of dequantization kernel launches. A fused Linearâ†’ReLU kernel dequantizes the weights once and applies ReLU in the same kernel. An unfused version dequantizes, writes float16 output, reads it back for ReLU, and writes again.
+For weight-only models, fusion reduces kernel launches and memory traffic. A fused Linear->ReLU kernel dequantizes weights and applies ReLU in one launch. An unfused sequence writes the float16 matrix-multiplication output, rereads it for ReLU, and writes the result.
 
-The critical distinction: Conv-BN-ReLU fusion in full integer mode eliminates *requantization error*. The same fusion in weight-only mode eliminates *memory traffic*. The computational benefit is different, and treating them as equivalent leads to incorrect performance predictions.
+Conv-BN-ReLU fusion in full integer mode reduces *requantization error*. In weight-only mode, fusion reduces *memory traffic*. Performance analysis must distinguish these effects.
 
 ---
 
-## Conceptual Consolidation
+## Summary
 
-Fusion is the primary mechanism for reducing requantization boundaries. Every boundary it eliminates is a rounding step that no longer corrupts the signal. But fusion does not solve all boundary problems: elementwise operations require scale alignment, and mismatched scales reintroduce the boundaries fusion was meant to remove.
+Fusion reduces requantization boundaries and their rounding operations. Elementwise operations also require scale alignment; mismatched scales add rescaling boundaries.
 
-When evaluating a quantized model's accuracy, two structural questions matter: how many boundaries does the fused graph have, and how many of those are rescale insertions forced by scale mismatch? These counts â€” not the precision of individual weights â€” determine the error surface.
+Quantized-model evaluation should count the boundaries in the fused graph and identify rescale insertions caused by scale mismatch. These counts define the graph's boundary-related error.
 
 **Fusion checklist for practitioners:**
 
-1. Which fusion recipes does the target backend support? (Conv-BN-ReLU, Linear-ReLU, Conv-Add?)
-2. Are scales aligned at all elementwise operations, or are rescale insertions being generated?
-3. Are observers placed on the fused graph, not the original unfused graph?
-4. Profiling symptom: many small kernels with conversions between them â†’ Fusion Loss. Unexpected floating-point ops in a quantized graph â†’ Silent Fallback.
+1. List the fusion recipes supported by the target backend, such as Conv-BN-ReLU, Linear-ReLU, and Conv-Add.
+2. Verify scale alignment at elementwise operations and count inserted rescale operations.
+3. Place observers on the fused execution graph.
+4. Associate many small conversion-separated kernels with Fusion Loss and unexpected floating-point operations with Silent Fallback.
 

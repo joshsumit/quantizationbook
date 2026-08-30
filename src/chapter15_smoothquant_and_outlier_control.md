@@ -1,30 +1,25 @@
-﻿# Chapter 15: SmoothQuant and Outlier Control
+﻿# Chapter 15: SmoothQuant and Activation Outliers
 
-Naive activation quantization fails here because outliers force severe accuracy loss.
-This chapter shows how we fix that by redistributing range before quantization.
+Activation outliers reduce quantization accuracy in transformer layers. This chapter explains SmoothQuant, which redistributes dynamic range from activations into corresponding weights before quantization.
 
-In this chapter, we quantize transformer activations and compensating weights.
+## Activation-to-Weight Range Migration
 
-## Redistributing Difficulty
-
-Transformer activations contain channel-level outliers that destroy per-tensor quantization resolution. The obvious responses â€” widen the range (lose resolution), clip the outliers (lose the outlier values), or use per-channel activation quantization (doesn't handle token-level variation) â€” are all inadequate.
-
-SmoothQuant introduces a different approach: instead of fighting the outliers, mathematically redistribute them from activations (where they cause damage) to weights (where they can be absorbed).
+Channel-level outliers in transformer activations degrade per-tensor resolution. Wider ranges force coarse quantization steps, clipping removes signal, and per-channel activation quantization still carries token-level variation. SmoothQuant addresses this trade by shrinking outlier activation channels and expanding corresponding weight channels while preserving the layer function.
 
 ---
 
-## The Asymmetry Between Activations and Weights
+## Activation-Weight Quantization Asymmetry
 
-Quantizing activations and quantizing weights are not equally hard for a given layer. In a typical transformer linear layer:
+Activations and weights present different quantization difficulty in the same layer. In a typical transformer linear layer:
 
-- **Activations** have extreme outlier channels â€” 2 out of 512 channels with values reaching 60, while the rest stay below 2. The max/median ratio is 30:1 or higher.
-- **Weights** are well-behaved â€” values are approximately Gaussian, centered near zero, with a max/median ratio of 3:1 to 5:1 per channel.
+- **Activations** include extreme outlier channels: 2 out of 512 channels can reach 60 while most stay below 2. The max/median ratio often exceeds 30:1.
+- **Weights** stay compact: values are approximately Gaussian, centered near zero, with a per-channel max/median ratio near 3:1 to 5:1.
 
-Weights have headroom. Their distributions are compact enough that expanding them by a moderate factor (say 5Ã—) would not push them outside the range that int8 can represent with adequate resolution. Activations, on the other hand, are at their limit â€” the outlier channels are already forcing catastrophic range expansion.
+Weight distributions usually absorb moderate expansion, such as a factor of 5, and still retain useful int8 resolution. Activation outliers already consume most activation range budget.
 
-SmoothQuant exploits this asymmetry: shrink the activations where they are extreme, expand the weights where they are compact. The mathematical result is identical. The quantization behavior is dramatically better.
+SmoothQuant exploits this asymmetry by shrinking extreme activations and expanding compact weights. The transformation preserves the same float output and improves quantization behavior.
 
-> **ðŸ“Š INSERT DIAGRAM: SmoothQuant Before and After â€” Range Migration**
+> **INSERT DIAGRAM: SmoothQuant Before and After - Range Migration**
 >
 > Two side-by-side histograms showing the same linear layer, before and after SmoothQuant:
 >
@@ -32,70 +27,70 @@ SmoothQuant exploits this asymmetry: shrink the activations where they are extre
 > BEFORE SmoothQuant:                         AFTER SmoothQuant:
 >
 > Activations (X):                            Smoothed Activations (X / s):
-> â”‚                    â–ˆ                      â”‚
-> â”‚                    â–ˆ                      â”‚     â–ˆâ–ˆâ–ˆâ–ˆâ–ˆ
-> â”‚  â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ           â–ˆ  outlier             â”‚   â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ
-> â”‚â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ         â–ˆ  channels            â”‚  â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ  â† outliers shrunk
-> â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€     â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+> |                    #                      |
+> |                    #                      |     #####
+> |  #######           #  outlier             |   #########
+> |##########         #  channels             |  ###########  <- outliers shrunk
+> +----------------------+                     +---------------------
 > Range: [-2, 60]  (60:1 ratio)               Range: [-2, 5]  (2.5:1 ratio)
-> int8 step: 0.24  â† too coarse               int8 step: 0.027  â† much finer
+> int8 step: 0.24  <- too coarse              int8 step: 0.027  <- much finer
 >
-> Weights (W):                                 Scaled Weights (s Ã— W):
-> â”‚    â–ˆâ–ˆâ–ˆâ–ˆ                                     â”‚       â–ˆâ–ˆ
-> â”‚  â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ                                  â”‚    â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ
-> â”‚ â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ                                 â”‚  â–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆâ–ˆ  â† weights expanded
-> â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€                               â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+> Weights (W):                                 Scaled Weights (s x W):
+> |    ####                                     |       ##
+> |  ########                                  |    ########
+> | ##########                                 |  ############  <- weights expanded
+> +--------------                               +-----------------
 > Range: [-0.1, 0.1]  (compact)               Range: [-1.2, 1.2]  (wider, still fine)
 > int8 step: 0.00078                          int8 step: 0.0094
 > ```
 >
 > Key annotations:
-> - "The output Y = X Ã— W is identical â€” division and multiplication cancel"
-> - "Activation range shrank 12Ã— â†’ step size improved 9Ã—"
-> - "Weight range grew 12Ã— â€” but weights had room to spare"
-> - "Net effect: the HARDER-to-quantize tensor (activations) improved, the EASIER tensor (weights) absorbed the cost"
+> - "The output Y = X x W stays identical: division and multiplication cancel"
+> - "Activation range shrank 12x -> step size improved 9x"
+> - "Weight range grew 12x while weights retained headroom"
+> - "Net effect: activations gain resolution while weights absorb the transferred range"
 
 ---
 
-## The Mathematical Transformation
+## SmoothQuant Scaling Transformation
 
-For a linear layer computing \\(Y = XW\\), SmoothQuant inserts a per-channel scaling factor \\(s\\) between the input and the weights:
+For a linear layer computing \(Y = XW\), SmoothQuant inserts a per-channel scaling factor \(s\) between the input and the weights.
 
-To see exactly how this transformation preserves outputs while changing quantization behavior, we quantify it:
+The transformation preserves output values and changes quantization difficulty:
 
 $$Y = X W = (X \cdot \text{diag}(s)^{-1}) \cdot (\text{diag}(s) \cdot W)$$
 
-Here \\(\text{diag}(s)\\) is a diagonal matrix: a matrix that is zero everywhere except on its main diagonal, which holds the values of the vector \\(s\\). Multiplying by \\(\text{diag}(s)\\) simply scales each column \\(j\\) by \\(s_j\\). Multiplying by \\(\text{diag}(s)^{-1}\\) divides each column \\(j\\) by \\(s_j\\). The two operations cancel, so the output \\(Y\\) is mathematically identical â€” but now the quantization properties of the inputs and weights are different.
+Here \(\text{diag}(s)\) is a diagonal matrix with \(s\) on the main diagonal. Multiplication by \(\text{diag}(s)\) scales column \(j\) by \(s_j\), and multiplication by \(\text{diag}(s)^{-1}\) divides column \(j\) by \(s_j\). The operations cancel exactly, so \(Y\) stays identical while quantization properties shift.
 
-Let \\(\tilde{X} = X \cdot \text{diag}(s)^{-1}\\) and \\(\tilde{W} = \text{diag}(s) \cdot W\\).
+Let \(\tilde{X} = X \cdot \text{diag}(s)^{-1}\) and \(\tilde{W} = \text{diag}(s) \cdot W\).
 
-The output \\(Y\\) is mathematically identical â€” \\(\tilde{X} \tilde{W} = X W\\). But the quantization properties of \\(\tilde{X}\\) and \\(\tilde{W}\\) are different from those of \\(X\\) and \\(W\\).
+Then \(\tilde{X} \tilde{W} = X W\), so the float computation remains unchanged while tensor ranges change.
 
-For a specific channel \\(j\\):
-- \\(\tilde{X}_j = X_j / s_j\\) â€” the activation channel is divided by \\(s_j\\)
-- \\(\tilde{W}_j = W_j \times s_j\\) â€” the corresponding weight channel is multiplied by \\(s_j\\)
+For a specific channel \(j\):
+- \(\tilde{X}_j = X_j / s_j\): the activation channel divides by \(s_j\)
+- \(\tilde{W}_j = W_j \times s_j\): the corresponding weight channel multiplies by \(s_j\)
 
-If \\(s_j\\) is large, channel \\(j\\)'s activations shrink (becoming easier to quantize) while its weights expand (using more of their quantization range but still fitting).
+A larger \(s_j\) shrinks activation channel \(j\) and expands weight channel \(j\), moving range pressure from activations into weights.
 
 ---
 
-## Choosing the Scaling Factor
+## SmoothQuant Scaling-Factor Selection
 
-The scaling factor \\(s\\) is chosen to balance quantization difficulty between activations and weights. A common formula:
+Practitioners choose scaling factor \(s\) to balance quantization difficulty between activations and weights. A common formula:
 
 $$s_j = \frac{\max(|X_j|)^\alpha}{\max(|W_j|)^{1-\alpha}}$$
 
-The parameter \\(\alpha \in [0, 1]\\) controls the migration strength â€” how aggressively difficulty is moved from activations to weights.
+The parameter \(\alpha \in [0, 1]\) controls migration strength and sets how much difficulty moves from activations into weights.
 
-- \\(\alpha\\) closer to 1 emphasizes activation outlier suppression: each activation channel is divided by a value close to its own maximum, making all channels roughly uniform in range. Weights absorb the corresponding expansion.
-- \\(\alpha\\) closer to 0 emphasizes weight normalization influence: the scaling is driven primarily by weight magnitudes, and activations see less compression.
-- \\(\alpha = 0.5\\): balanced. Difficulty is split equally between activations and weights.
+- \(\alpha\) near 1 emphasizes activation outlier suppression: each activation channel divides by a value near its own maximum, which makes channel ranges more uniform. Weights absorb the corresponding expansion.
+- \(\alpha\) near 0 emphasizes weight magnitudes: scaling follows weights more strongly, and activations receive less compression.
+- \(\alpha = 0.5\): balanced. Difficulty is split equally between activations and weights.
 
-Typical values are \\(\alpha \approx 0.5\\), found empirically to work well across a range of transformer models.
+Typical deployments start near \(\alpha \approx 0.5\), which often works across many transformer families.
 
 ---
 
-## A Concrete Example
+## SmoothQuant Range-Migration Example
 
 A linear layer with 512 input channels. Channel 137 is an outlier.
 
@@ -107,87 +102,86 @@ A linear layer with 512 input channels. Channel 137 is an outlier.
 Per-tensor activation quantization with range [-62, 62]:
 $$S_{\text{act}} = \frac{124}{255} \approx 0.486$$
 
-For normal channels (values in [-2, 2]): usable grid points \\(\approx 4.0 / 0.486 \approx 8\\). Severe resolution loss.
+For normal channels (values in [-2, 2]): usable grid points \(\approx 4.0 / 0.486 \approx 8\). Severe resolution loss.
 
-**After smoothing (\\(\alpha = 0.5\\)):**
+**After smoothing (\(\alpha = 0.5\)):**
 
 $$s_{137} = \frac{62.0^{0.5}}{0.3^{0.5}} = \frac{7.87}{0.548} \approx 14.4$$
 
-- Smoothed activation channel 137: \\(62.0 / 14.4 \approx 4.3\\)
-- Adjusted weight channel 137: \\(0.3 \times 14.4 \approx 4.3\\)
+- Smoothed activation channel 137: \(62.0 / 14.4 \approx 4.3\)
+- Adjusted weight channel 137: \(0.3 \times 14.4 \approx 4.3\)
 
-The activation outlier has been absorbed. Channel 137's activation now peaks at 4.3 â€” comparable to other channels. The per-tensor activation range shrinks to approximately [-4.3, 4.3]:
+Range migration absorbs the activation outlier. Channel 137 now peaks at 4.3, comparable to other channels. The per-tensor activation range shrinks to approximately [-4.3, 4.3]:
 
 $$S_{\text{act}} = \frac{8.6}{255} \approx 0.034$$
 
-For normal channels (values in [-2, 2]): usable grid points \\(\approx 4.0 / 0.034 \approx 118\\). A 15Ã— improvement in resolution compared to the unsmoothed case.
+For normal channels (values in [-2, 2]): usable grid points \(\approx 4.0 / 0.034 \approx 118\). This is a 15x resolution improvement versus the unsmoothed case.
 
-The weight channel 137 expanded from max 0.3 to max 4.3. Per-channel weight quantization can accommodate the expanded range without clipping, but the step size widens; the question is whether the added weight quantization error is acceptable. In this case the weight range was compact to begin with, so the expanded range is well within int8's capacity.
+Weight channel 137 expands from 0.3 to 4.3. Per-channel weight quantization accommodates this range, though step size widens. In this case the original weight range was compact, so int8 capacity remains sufficient.
 
-SmoothQuant is commonly applied to QKV projections and the first MLP linear layer in each transformer block â€” the layers most affected by activation outliers. The per-channel scaling can often be folded into surrounding LayerNorm parameters or bias terms, adding no runtime overhead.
+SmoothQuant commonly targets QKV projections and the first MLP linear layer in each transformer block, where activation outliers dominate. Implementations often fold per-channel scaling into nearby LayerNorm parameters or bias terms, so runtime overhead stays minimal.
 
-*Canonical category: Distribution Mismatch / Budget Waste â€” SmoothQuant directly addresses the outlier-driven range inflation that wastes most of the quantization grid on empty space.*
+*Canonical category: Distribution Mismatch / Budget Waste - SmoothQuant addresses outlier-driven range inflation that wastes quantization grid capacity.*
 
-Note that SmoothQuant inherits Calibration Mismatch risk: the per-channel activation scales \\(\max(|X_j|)\\) are gathered from calibration data. If calibration is unrepresentative, the scaling factors \\(s\\) will be wrong, and the smoothed distributions may not match production behavior.
-
----
-
-## Limits
-
-SmoothQuant assumes outliers are *channel-consistent*: the same channels produce outliers across all tokens. The per-channel scaling factor \\(s\\) is computed once and applied identically to every token.
-
-If outlier locations vary per-token â€” channel 137 is extreme for token 5 but normal for token 20 â€” the fixed \\(s_{137}\\) either oversmooths (suppressing token 20's normal values) or undersmooths (failing to tame token 5's outlier). The per-channel assumption breaks down.
-
-Additionally, if weights are already near their quantization limits, absorbing more range from activations may push weight values past their own clipping thresholds. The migration is not free â€” it shifts the problem, and the target must have capacity to absorb it.
+SmoothQuant carries Calibration Mismatch risk because calibration data provides the per-channel activation scales \(\max(|X_j|)\). Unrepresentative calibration produces mis-scaled \(s\) values and weakens production accuracy.
 
 ---
 
-## The Conservation Principle
+## SmoothQuant Applicability Limits
 
-SmoothQuant does not change the underlying function. It redistributes dynamic range between operands. Reducing activation range by a factor \\(s_j\\) necessarily increases weight range by the reciprocal factor for the affected channels. The total "difficulty" of quantizing a layer â€” the combined range that activations and weights must cover â€” is determined by the mathematical function the layer computes. SmoothQuant does not reduce this total difficulty. It redistributes it.
+SmoothQuant assumes *channel-consistent* outliers, where the same channels dominate across tokens. Calibration computes each per-channel scaling factor \(s\) once and applies it to every token.
 
-Activations are the overloaded side â€” dominated by outlier channels that force catastrophic range expansion. Weights are the underloaded side â€” compact, with room to expand. SmoothQuant compresses the activation side (dividing by \\(s\\)) and expands the weight side (multiplying by \\(s\\)).
+When outlier locations shift by token, such as channel 137 peaking for token 5 and staying ordinary for token 20, a fixed \(s_{137}\) causes a tradeoff between oversmoothing and undersmoothing. Accuracy then depends on token pattern rather than stable channel structure.
 
-This clarifies the limits. If the weight side is already near its quantization boundary â€” weights already span most of the int8 range â€” there is nowhere for the transferred activation difficulty to go. SmoothQuant degrades the weight quantization while only partially fixing the activation quantization.
-
-*When migration exhausts weight headroom, the consequence is Resolution Collapse in weights (the same pattern that Chapter 14 describes for activations, now shifted to the other operand) or Tail Clipping if expanded weights are clamped.*
+Weights near quantization boundaries can clip after absorbing activation range, so successful migration requires weight headroom.
 
 ---
 
-## When SmoothQuant Fails
+## Function-Preserving Range Redistribution
 
-SmoothQuant is not universal. It fails predictably in three scenarios:
+SmoothQuant preserves the layer function while redistributing dynamic range between operands. Scaling activation channel \(j\) by \(1/s_j\) scales the corresponding weight channel by \(s_j\), so the product stays constant while range budget moves between tensors.
 
-**Scenario 1: Token-varying outlier channels.** Some transformer architectures produce outliers that shift channels across tokens. A per-channel \\(s\\) computed from calibration data matches the average behavior but misses per-token extremes. Symptom: accuracy improves slightly over unsmoothed quantization but remains far below float16. Diagnostic: compare outlier channel indices across different input sequences â€” if the set of top-5 outlier channels changes by more than 20%, channel-consistency has broken down.
+In transformer layers with strong activation outliers, activations carry most range pressure while weights often carry spare range capacity. SmoothQuant compresses activations through division by \(s\) and expands weights through multiplication by \(s\).
 
-**Scenario 2: Weight saturation.** If a layer's weights already span most of the int8 range before smoothing, the absorbed activation difficulty pushes weight quantization error beyond acceptable levels. Symptom: weight quantization error (MSE or max error) increases post-smoothing, and the layer's output error is *worse* than before smoothing. Diagnostic: after applying \\(s\\), check whether per-channel weight step size increases sharply relative to the unsmoothed baseline, and whether per-channel weight quantization MSE grows. If the weight range expansion exceeds the headroom the weights originally had, SmoothQuant is transferring more difficulty than the weights can absorb.
+This conservation view also defines limits: when weights already span most int8 range, transferred difficulty has little remaining headroom and weight error rises quickly.
 
-**Scenario 3: Extreme Î± sensitivity.** For some models, no single Î± value works â€” Î± = 0.5 oversmooths weights while Î± = 0.3 undersmooths activations. The "balanced" point does not exist. This typically occurs when different layers have radically different activation-to-weight difficulty ratios. A global Î± fails; per-layer Î± tuning helps but adds calibration complexity.
-
-**Worked example: global vs. per-layer Î±.** Two layers in the same model:
-
-- *Layer A:* activation range [-1, 50] (outlier ratio 50:1), weight range [-0.1, 0.1]. Needs aggressive smoothing.
-- *Layer B:* activation range [-1, 2] (ratio 2:1), weight range [-0.5, 0.5]. Nearly normal â€” needs minimal smoothing.
-
-With global \\(\alpha = 0.5\\):
-- Layer A: \\(s = 50^{0.5} / 0.1^{0.5} = 7.07 / 0.316 = 22.4\\). Smoothed activation max \\(= 50/22.4 = 2.23\\). Smoothed weight max \\(= 0.1 \times 22.4 = 2.24\\). Per-tensor activation scale \\(= 4.46/255 = 0.0175\\) â€” reasonable.
-- Layer B: \\(s = 2^{0.5} / 0.5^{0.5} = 1.41 / 0.707 = 2.0\\). Smoothed activation max \\(= 2/2 = 1.0\\). Smoothed weight max \\(= 0.5 \times 2.0 = 1.0\\). Weight range expanded from 0.5 to 1.0 â€” weight step size doubled from \\(1.0/255 = 0.0039\\) to \\(2.0/255 = 0.0078\\). Layer Bâ€™s weights are now 2Ã— coarser for no benefit (its activations were already quantizable).
-
-With per-layer tuning: Layer A gets \\(\alpha = 0.7\\), Layer B gets \\(\alpha = 0.3\\):
-- Layer A: \\(s = 50^{0.7} / 0.1^{0.3} = 18.0 / 0.501 = 35.9\\). Smoothed activation max \\(= 50/35.9 = 1.39\\). Excellent compression.
-- Layer B: \\(s = 2^{0.3} / 0.5^{0.7} = 1.23 / 0.616 = 2.0\\). Smoothed weight max \\(= 0.5 \times 2.0 = 1.0\\) â€” similar to global, but Layer A is much better controlled.
-
-Per-layer Î± tuning adds calibration cost (one Î± per layer, searched by grid sweep) but avoids the one-size-fits-all penalty.
-
-When SmoothQuant hits these limits, the next options are weight-only quantization (Chapter 16) â€” which avoids activation quantization entirely â€” or more sophisticated algorithms like GPTQ and AWQ (Chapter 17) that optimize weight values directly.
-
-*Failure pattern tags: Scenario 1 is residual Distribution Mismatch along the token dimension. Scenario 2 is Resolution Collapse or Tail Clipping transferred to weights. Scenario 3 is a sign that layer-level heterogeneity requires per-layer Î± or a different strategy entirely.*
+*When migration exhausts weight headroom, weights enter Resolution Collapse (the same pattern Chapter 14 describes for activations, now shifted across operands) or Tail Clipping after clamp.*
 
 ---
 
-## Conceptual Consolidation
+## SmoothQuant Applicability Constraints
 
-SmoothQuant is not a hack. It is a mathematical equivalence â€” the float output is identical before and after the transformation. The only thing that changes is how the values are distributed between activations and weights, and therefore how well they survive quantization.
+SmoothQuant serves specific distribution patterns and fails predictably in three scenarios.
 
-The core insight is asymmetry: activations have outliers and no headroom; weights are compact and have headroom. SmoothQuant migrates difficulty from where it hurts to where it can be absorbed. It works when outliers are channel-consistent and weights have room to expand. When these conditions hold, it converts a catastrophically unquantizable layer into a normally quantizable one â€” without retraining.
+**Scenario 1: Token-varying outlier channels.** Some transformer architectures produce outliers that move across channels by token. A fixed per-channel \(s\) from calibration captures average behavior yet misses token-specific extremes. Symptom: accuracy rises modestly versus unsmoothed quantization and remains far below float16. Diagnostic: compare outlier channel indices across input sequences; when top-5 outlier membership shifts by more than 20%, channel consistency has degraded.
 
+**Scenario 2: Weight saturation.** When a layer already uses most of the int8 weight range, absorbed activation difficulty pushes weight quantization error above tolerance. Symptom: post-smoothing weight error (MSE or max error) rises, and layer output error becomes *worse* than pre-smoothing error. Diagnostic: after applying \(s\), measure per-channel step-size growth and per-channel MSE growth relative to unsmoothed baseline. If expansion exceeds original headroom, SmoothQuant transfers more difficulty than weights can absorb.
+
+**Scenario 3: Extreme alpha sensitivity.** Some models require layer-specific migration strength: alpha = 0.5 can oversmooth weights while alpha = 0.3 can undersmooth activations. This pattern appears when layers carry very different activation-to-weight difficulty ratios. A single global alpha then performs poorly, and per-layer alpha tuning improves results at higher calibration cost.
+
+**Worked example: global vs. per-layer alpha.** Two layers in the same model:
+
+- *Layer A:* activation range [-1, 50] (outlier ratio 50:1), weight range [-0.1, 0.1]. This layer needs aggressive smoothing.
+- *Layer B:* activation range [-1, 2] (ratio 2:1), weight range [-0.5, 0.5]. This layer needs light smoothing.
+
+With global \(\alpha = 0.5\):
+- Layer A: \(s = 50^{0.5} / 0.1^{0.5} = 7.07 / 0.316 = 22.4\). Smoothed activation max \(= 50/22.4 = 2.23\). Smoothed weight max \(= 0.1 \times 22.4 = 2.24\). Per-tensor activation scale \(= 4.46/255 = 0.0175\) - reasonable.
+- Layer B: \(s = 2^{0.5} / 0.5^{0.5} = 1.41 / 0.707 = 2.0\). Smoothed activation max \(= 2/2 = 1.0\). Smoothed weight max \(= 0.5 \times 2.0 = 1.0\). Weight range expands from 0.5 to 1.0, and weight step size doubles from \(1.0/255 = 0.0039\) to \(2.0/255 = 0.0078\). Layer B weights become 2x coarser with little gain because activation quantization already behaves well.
+
+With per-layer tuning, Layer A gets \(\alpha = 0.7\) and Layer B gets \(\alpha = 0.3\):
+- Layer A: \(s = 50^{0.7} / 0.1^{0.3} = 18.0 / 0.501 = 35.9\). Smoothed activation max \(= 50/35.9 = 1.39\). Excellent compression.
+- Layer B: \(s = 2^{0.3} / 0.5^{0.7} = 1.23 / 0.616 = 2.0\). Smoothed weight max \(= 0.5 \times 2.0 = 1.0\) - similar to global, while Layer A gains much stronger control.
+
+Per-layer alpha tuning adds calibration cost through one alpha value per layer, typically selected by grid sweep, and reduces one-size-fits-all penalties.
+
+When SmoothQuant reaches these limits, next options include weight-only quantization (Chapter 16), which removes activation quantization, and algorithms such as GPTQ and AWQ (Chapter 17), which optimize weight values directly.
+
+*Failure pattern tags: Scenario 1 gives residual Distribution Mismatch along the token dimension. Scenario 2 gives Resolution Collapse or Tail Clipping transferred into weights. Scenario 3 signals layer-level heterogeneity that requires per-layer alpha or an alternate strategy.*
+
+---
+
+## SmoothQuant Operational Principles
+
+SmoothQuant provides a mathematical equivalence: float output stays identical before and after transformation. The method changes value distribution between activations and weights, which changes quantization fidelity.
+
+The core insight is asymmetry: activations carry outlier-driven range pressure, while weights often retain headroom. SmoothQuant migrates difficulty toward the tensor that can absorb it. Under channel-consistent outliers with adequate weight headroom, the method converts a severely quantization-sensitive layer into a stable int8 candidate and preserves model behavior.

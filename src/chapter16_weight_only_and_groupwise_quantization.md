@@ -1,27 +1,27 @@
 ﻿# Chapter 16: Weight-Only and Group-Wise Quantization
 
-In this chapter, we quantize model weights while keeping activations in higher precision.
+This chapter covers weight quantization with higher-precision activations.
 
-## The Memory Problem Returns
+## LLM Decode Memory Bandwidth
 
-In large language model (LLM) generation, inference is primarily memory-bandwidth-bound: the primary bottleneck is loading model parameters from High Bandwidth Memory (HBM) to the processor, rather than arithmetic computation. While techniques like SmoothQuant address activation quantization by mathematically smoothing out outlier channels to enable full int8 execution, a dominant paradigm for LLM serving is **weight-only quantization**. Under this approach, only the model weights are compressed, while activations remain entirely in higher floating-point precision during execution.
+Low-batch large language model (LLM) generation is often memory-bandwidth-bound because parameter loads from High Bandwidth Memory (HBM) dominate arithmetic time. **Weight-only quantization** reduces this traffic by compressing weights while keeping activations in floating point.
 
-This approach addresses the core hardware and memory bottlenecks of LLM serving:
+This method targets the main hardware and memory constraints in LLM serving:
 
-* **Weight Footprint:** A 70-billion-parameter model stored in float16 requires 140 GB of memory. On a hardware platform with a memory bandwidth of 900 GB/s, streaming the entire model to generate a single token requires approximately 156 ms. Quantizing the weights to int4 reduces the memory footprint to 35 GB, dropping the single-token transfer time to approximately 39 ms—a linear \\(4\times\\) throughput improvement.
-* **Activation Scale during Decode:** During the autoregressive decode phase with a batch size of 1, the activation tensor at any given layer is small, typically shaped [1, hidden_dim]—consisting of only a few kilobytes. Even in native float16, these tensors consume negligible memory traffic. Consequently, quantizing activations during decode yields almost no bandwidth savings.
+* **Weight Footprint:** A 70-billion-parameter model in float16 requires 140 GB. On hardware with 900 GB/s memory bandwidth, streaming the full model for one token takes about 156 ms. Quantizing weights to int4 reduces the footprint to 35 GB and lowers single-token transfer time to about 39 ms, a linear \\(4\times\\) throughput increase.
+* **Activation Scale during Decode:** In autoregressive decode at batch size 1, each layer activation is small, typically [1, hidden_dim], usually a few kilobytes. In float16, this traffic remains minor. Activation quantization in decode therefore contributes little bandwidth reduction.
 
-While activation data transfer and compute density scale up significantly during the prefill phase or under massive batch sizes (shifting the workload into a compute-bound regime), the weight streaming bottleneck dominates low-batch generation. Therefore, memory bandwidth optimization is maximally realized by targeting the weights alone.
+During prefill or large-batch execution, activation transfer and compute density rise and can shift the workload toward compute-bound behavior. In low-batch decode, weight streaming remains the dominant bottleneck, so weight compression delivers the primary bandwidth gain.
 
 ---
 
-## Compute-Bound vs. Memory-Bound: When Weight-Only Applies
+## Weight-Only Quantization Operating Regimes
 
-Not all workloads benefit from weight-only quantization. The real-world payoff depends entirely on whether inference is *memory-bound* or *compute-bound*.
+Weight-only quantization delivers different outcomes in memory-bound and compute-bound regimes.
 
-**Memory-bound workloads** (e.g., LLM token generation at batch size 1): The GPU spends most of its execution cycles loading weights from High Bandwidth Memory (HBM). The arithmetic compute units remain idle while waiting for data. Weight-only quantization reduces the data transfer payload by \\(2\times\\) to \\(4\times\\), directly improving tokens-per-second throughput. This represents the dominant regime in LLM serving scenarios.
+**Memory-bound workloads** (for example, LLM token generation at batch size 1): the GPU spends most cycles loading weights from HBM, and compute units wait for data. Weight-only quantization cuts transfer volume by \\(2\times\\) to \\(4\times\\), which directly increases tokens-per-second throughput. This regime dominates many LLM serving deployments.
 
-**Compute-bound workloads** (e.g., CNNs, large-batch LLM prefill, image models): The arithmetic compute units are fully utilized. The primary bottleneck is processing throughput, not data loading latency. Weight-only quantization still reduces the memory footprint—enabling massive models to fit onto fewer acceleration devices—but it does *not* improve execution throughput. This limitation occurs because the quantized weights must be dequantized back to floating-point precision on-the-fly, running at the speed of a native float16 matrix multiplication. Furthermore, if the dequantization logic introduces significant instruction overhead, it can act as a limiter and degrade overall performance.
+**Compute-bound workloads** (for example, CNN inference, large-batch LLM prefill, image models): compute units stay occupied and arithmetic throughput sets the limit. Weight-only quantization still reduces model footprint and improves placement capacity, but throughput tracks native float16 GEMM speed because kernels dequantize weights on the fly before multiplication. Dequantization overhead can also reduce net performance when implementation costs are high.
 
 | Workload | Bottleneck | Weight-Only Benefit | Full int8 Benefit |
 | :--- | :--- | :--- | :--- |
@@ -30,101 +30,101 @@ Not all workloads benefit from weight-only quantization. The real-world payoff d
 | **CNN Inference** | Compute | Low | High |
 | **Batch Embedding** | Compute | Low | High |
 
-This architectural distinction explains why weight-only quantization dominates LLM serving infrastructure but is rarely deployed for vision networks. A ResNet-50 inference pipeline at batch size 32 is entirely compute-bound; switching to full int8 quantization doubles operational throughput, whereas weight-only quantization yields no performance gains.
+This distinction explains current deployment patterns: weight-only quantization is common in LLM serving and less prevalent in vision inference. A ResNet-50 pipeline at batch size 32 is compute-bound, so full int8 can raise throughput while weight-only mostly changes memory footprint.
 
 ---
 
 ## Weight-Only Quantization
 
-In weight-only quantization, model weights are stored in a low-precision format—typically int4 or int8—while activations remain entirely unquantized. At inference time, the weights are dequantized to float16 on-the-fly immediately before matrix multiplication, allowing the General Matrix Multiply (GEMM) execution to run in native float16 precision.
+Weight-only quantization stores weights in low precision, usually int4 or int8, while activations stay unquantized. At inference time, kernels dequantize weights to float16 immediately before matrix multiplication, so GEMM runs in native float16 precision.
 
-The structural data flow for a single linear layer proceeds as follows:
+The data flow for one linear layer is:
 
-1. **Load:** Fetch low-precision (e.g., int4) weights from memory, minimizing memory bandwidth consumption.
-2. **Dequantize:** Unpack and scale the weights back to float16 on-the-fly, an operation typically fused directly into the GEMM kernel to avoid intermediate memory round-trips.
-3. **Compute:** Perform standard floating-point matrix multiplication (float16 activations \\(\times\\) float16 weights).
-4. **Output:** Pass the resulting float16 tensor directly to the next layer without downstream quantization steps.
+1. **Load:** Read low-precision weights (for example, int4) from memory to reduce bandwidth use.
+2. **Dequantize:** Unpack and scale weights to float16 on the fly, usually fused into the GEMM kernel to avoid extra memory traffic.
+3. **Compute:** Execute floating-point matrix multiplication (float16 activations \\(\times\\) float16 weights).
+4. **Output:** Emit a float16 tensor to the next layer.
 
-Under this paradigm, the only source of quantization noise resides within the static weight representation. Because weights are immutable and do not vary based on runtime inputs, this error is fixed and deterministic. This design entirely bypasses input-dependent variance, dynamic range tracking issues, and calibration drift. The quantization error is completely baked into the parameters at model load time.
+In this setup, quantization noise comes from static weight representation error. Fixed weights make this error deterministic across runtime inputs.
 
-Weight-only configurations commonly employ symmetric int4 quantization (where the zero-point is fixed at 0) combined with per-group scales. This structural choice simplifies runtime metadata overhead by eliminating the storage and integer alignment logic required for explicit zero-points.
+Common deployments use symmetric int4 with per-group scales and zero-point fixed at 0. This format reduces metadata and avoids additional integer alignment logic for explicit zero-points.
 
-Consequently, the underlying arithmetic remains exact within the limits of float16 precision. Because the output layer does not require a domain conversion step back to integer precision, the system circumvents the requantization boundaries discussed in Chapter 7. For this reason, the complex cumulative rounding noise budgets typically associated with full integer pipelines are non-factors in weight-only execution.
+Arithmetic therefore remains bounded by float16 precision limits, and layer outputs stay in floating point. The execution path bypasses requantization boundaries from Chapter 7, so weight-only behavior follows a static weight-error model instead of a boundary-driven cumulative rounding model.
 
 ---
 
-## The Resolution Problem at 4-Bit
+## Int4 Resolution Constraints
 
-Standard int4 quantization provides exactly 16 discrete representation levels. Representing a weight distribution that spans a symmetric range of, say, [-0.5, 0.5] across these 16 levels yields a quantization step size (\\(S\\)) of:
+Standard int4 quantization has 16 discrete levels. For a symmetric weight range such as [-0.5, 0.5], the quantization step size \\(S\\) is:
 
 \\[S = \frac{1.0}{15} \approx 0.067\\]
 
-Mathematically, any two distinct weight values that differ by less than 0.067 collapse into the same integer code. For deep architectures where fine-grained parametric precision dictates model performance—such as large language models—this discrete grid is highly destructive. 
+Any two weight values that differ by less than 0.067 map to the same integer code. In large language models, this coarse grid can remove parameter distinctions that affect accuracy.
 
-> **Canonical Category: Resolution Collapse** > The int4 quantization grid is fundamentally too coarse to preserve the subtle weight distinctions required to maintain model accuracy.
+> **Canonical Category: Resolution Collapse** > The int4 grid can be too coarse to preserve small but important weight differences.
 
-Coarse quantization granularities like per-tensor quantization (where a single scale factor is applied to an entire weight matrix) severely compound this issue. If one sub-region of a weight matrix contains tight values clustered within [-0.01, 0.01] while another sub-region spans a wider range of [-0.5, 0.5], the global per-tensor scale is dictated entirely by the maximum absolute boundary. As a result, the narrow distribution region is allocated perhaps a single quantization grid point, effectively destroying the underlying weight information and architectural signal in that area.
+Coarse granularity, especially per-tensor quantization, amplifies this effect. If one region sits in [-0.01, 0.01] and another spans [-0.5, 0.5], the global scale follows the largest range. The narrow region then uses only a small fraction of available codes, which reduces effective precision.
 
-Transitioning to per-channel quantization (assigning an independent scale factor to each output channel, corresponding to a row in a standard [out_features, in_features] weight matrix) partially mitigates this destruction by isolating the dynamic range of individual rows. However, intra-row variance within a single channel can still remain high enough to trigger precision dropouts. To solve this, the quantization granularity must be driven down even finer.
+Per-channel quantization assigns one scale per output channel (one row in [out_features, in_features]) and improves inter-row range matching. Intra-row variance can still remain high, so finer granularity is often required.
 
 ---
 
 ## Group-Wise Quantization
 
-Group-wise quantization assigns an independent scale factor (and optionally a zero-point) to a fixed sub-segment or *group* of consecutive weights along a single dimension. Instead of using one scale for the entire tensor or one scale per channel, the dimension is partitioned into distinct blocks of size \\(g\\).
+Group-wise quantization assigns an independent scale (and optional zero-point) to each fixed group of consecutive weights along one dimension. Instead of one scale for a full tensor or one scale per channel, it partitions each dimension into blocks of size \\(g\\).
 
-Consider a weight matrix of shape [4096, 4096], totaling approximately 16.7 million weights.
+Consider a [4096, 4096] weight matrix, about 16.7 million weights.
 
-* **Per-tensor (group size = all):** 1 scale factor. The entire matrix shares a single dynamic range. If any specific region contains extreme outliers, every other region pays the price via coarser resolution.
-* **Per-channel (group size = 4096, one per row):** 4,096 scale factors. Each output channel (row) receives an independent range. While this accounts for variance between rows, it fails to capture high variance nested within an individual row.
-* **Group-wise (group size = 128):** Each 4096-element row is subdivided into 32 distinct groups of 128 weights. Each individual group is quantized using its own scale factor. This yields a total metadata budget of: 
+* **Per-tensor (group size = all):** 1 scale factor. One global range, so outliers in one region reduce resolution elsewhere.
+* **Per-channel (group size = 4096, one per row):** 4,096 scale factors. One range per output channel; this captures inter-row variance but misses finer intra-row variance.
+* **Group-wise (group size = 128):** Each 4096-element row splits into 32 groups of 128 weights, each with its own scale. Total metadata count:
   \\[4096 \times \left(\frac{4096}{128}\right) = 131,072 \text{ scales}\\]
 
-### A Detailed Look at Intra-Row Variance
+### Intra-Row Range Variance
 
-Suppose we evaluate Row 1 of our [4096, 4096] matrix across its 32 sub-groups using symmetric 4-bit quantization (spanning 15 quantization steps from center):
+Evaluate row 1 of the [4096, 4096] matrix across its 32 groups with symmetric 4-bit quantization (15 steps from center):
 
-* **Group 1 (columns 0–127):** Local weights fall within [-0.12, 0.15], giving a local range of 0.27. 
-  The calculated scale factor is:
+* **Group 1 (columns 0-127):** Local range [-0.12, 0.15], width 0.27.
+  Scale factor:
   \\[S_1 = \frac{0.27}{15} = 0.018\\]
-  An arbitrary weight value of 0.05 within this group maps to the integer code:
+  For weight value 0.05, integer code:
   \\[\text{round}\left(\frac{0.05 - (-0.12)}{0.018}\right) = \text{round}(9.44) = 9\\]
-  This dequantizes back to:
+  Dequantized value:
   \\[-0.12 + (9 \times 0.018) = 0.042 \quad (\text{Absolute Error} = 0.008)\\]
 
-* **Group 17 (columns 2176–2303):** Local weights fall within a wider range of [-0.48, 0.47], giving a local range of 0.95. 
-  The calculated scale factor is:
+* **Group 17 (columns 2176-2303):** Local range [-0.48, 0.47], width 0.95.
+  Scale factor:
   \\[S_{17} = \frac{0.95}{15} = 0.063\\]
-  The same weight value of 0.05 within this group maps to the integer code:
+  For the same value 0.05, integer code:
   \\[\text{round}\left(\frac{0.05 - (-0.48)}{0.063}\right) = \text{round}(8.41) = 8\\]
-  This dequantizes back to:
+  Dequantized value:
   \\[-0.48 + (8 \times 0.063) = 0.024 \quad (\text{Absolute Error} = 0.026)\\]
 
-Because Group 1 isolates its narrow range from Group 17, it achieves \\(3.3\times\\) better precision for the same underlying value. Under global per-tensor quantization, both sub-groups would share a massive matrix-wide range (e.g., [-0.52, 0.50], forcing a scale of \\(S = \frac{1.02}{15} = 0.068\\)). At that global resolution, Group 1 would only utilize roughly 4 grid levels instead of its full 15. Group-wise quantization effectively preserves this local precision.
+Group 1 isolates a narrower range and achieves \\(3.3\times\\) better precision for the same value. Under global per-tensor quantization, both groups would share a matrix-wide range such as [-0.52, 0.50], with \\(S = \frac{1.02}{15} = 0.068\\). At that scale, group 1 uses about 4 effective grid levels instead of 15.
 
-For an ultra-tight group of 128 weights falling completely within [-0.02, 0.02], the step size becomes:
+For a very tight 128-weight group in [-0.02, 0.02], the step size is:
 
 \\[S = \frac{0.04}{15} \approx 0.00267\\]
 
-Compared to a global per-tensor resolution where \\(S = 0.067\\), this local block's resolution is \\(25\times\\) finer. The parameters are represented with an exactitude matched directly to their local behavior.
+Compared with global per-tensor \\(S = 0.067\\), local resolution is \\(25\times\\) finer.
 
-> **Canonical Category: Resolution Collapse & Distribution Mismatch** > Group-wise quantization directly addresses Resolution Collapse and Budget Waste by matching each group's scale to its local range, eliminating the phenomenon where quantization codes are wasted on an inflated, globally-set range.
+> **Canonical Category: Resolution Collapse & Distribution Mismatch** > Group-wise quantization addresses Resolution Collapse and Budget Waste by matching scale to local range, which prevents code allocation from being dominated by global outliers.
 
-### The Metadata Overhead
+### Scale Metadata Overhead
 
-These local scales must be packaged and loaded alongside the quantized weights. Storing 131,072 scales in standard float16 precision (2 bytes each) introduces a structural metadata footprint:
+Local scales travel with quantized weights. Storing 131,072 scales in float16 (2 bytes each) adds:
 
 \\[131,072 \times 2 \text{ bytes} = 262 \text{ KB}\\]
 
-Meanwhile, the core weight matrix stored in packed int4 elements occupies:
+The packed int4 weight matrix size is:
 
 \\[16.7 \times 10^6 \times 0.5 \text{ bytes} = 8.35 \text{ MB}\\]
 
-The resulting metadata overhead is approximately 3% of the total weight footprint—a highly acceptable engineering tax given the substantial gains in perplexity and representation accuracy.
+Metadata overhead is about 3% of the weight footprint.
 
-### Group Size as an Optimization Knob
+### Group-Size Trade-offs
 
-Modulating the group size (\\(g\\)) acts as an explicit architectural trade-off between mathematical accuracy and hardware memory overhead:
+Group size \\(g\\) sets a direct trade-off between representation accuracy and metadata overhead:
 
 | Group Size (\\(g\\)) | Scales per Row | Representation Accuracy | Metadata Overhead |
 | :--- | :--- | :--- | :--- |
@@ -133,62 +133,62 @@ Modulating the group size (\\(g\\)) acts as an explicit architectural trade-off 
 | **32** | 128 | Better | $\sim 12\%$ |
 | **1** (Per-Element) | 4096 | Best (Theoretical Maximum) | $> 100\%$ (Defeats the purpose) |
 
-In production environments, group sizes of 128 and 32 represent the sweet spots for hardware accelerators. Today, **group size 128** serves as the dominant structural default for modern int4 LLM deployment configurations.
+In production, group sizes 128 and 32 are common. Group size 128 is a common default for int4 LLM deployment.
 
 ---
-## Error Propagation: Weight-Only vs. Full Integer Chains
+## Weight-Only Error Propagation
 
-Systems architects who have internalized the precision constraints of full integer quantization pipelines (Chapters 6–8)—where explicit quantization boundaries, requantization noise, and error-mitigating operator fusion dominate the design—might expect those same engineering challenges to surface here. They do not.
+Full integer pipelines in Chapters 6-8 emphasize quantization boundaries, requantization noise, and fusion for error control. Weight-only execution follows a different error path.
 
-To understand why these concerns do not carry over, recall the standard integer arithmetic pipeline: 
+Reference integer pipeline:
 \\[\text{int8} \times \text{int8} \rightarrow \text{int32 accumulator} \rightarrow \text{requantize to int8} \rightarrow \text{downstream layer}\\]
 
-Every stage in that conventional integer pipeline introduces a discrete rounding boundary. In contrast, weight-only quantization maintains activations in floating-point precision throughout the entire operational lifecycle. Because there is no integer accumulation step and no low-precision integer output, the entire downstream requantization workflow is completely bypassed.
+Each stage in that pipeline adds a rounding boundary. Weight-only execution keeps activations in floating point end to end, so kernels bypass integer accumulation outputs and downstream requantization.
 
-The hardware and mathematical implications of this architectural bypass include:
+Hardware and numerical implications:
 
-* **Elimination of the Integer Accumulator Stage:** The matrix multiplication executes via floating-point units. Accumulation occurs natively in floating-point precision (fp16, or fp32 internally depending on the GPU architecture's tensor core configuration). This removes the int32 downscaling step entirely.
-* **Absence of Requantization Boundaries:** Because the GEMM output remains a native float16 tensor, no domain conversion is required. The strict requantization error budgets established in Chapter 7 are mathematically irrelevant.
-* **Altered Purpose of Operator Fusion:** In weight-only models, kernel fusion is still heavily utilized, but its role shifts exclusively to systems-level optimization. It minimizes hardware kernel launch overheads and reduces memory-bandwidth traffic by fusing the dequantization logic directly into the GEMM loader; it is not deployed to truncate downstream rounding errors, as no such errors exist.
+* **Elimination of the Integer Accumulator Stage:** Matrix multiplication runs on floating-point units. Accumulation stays in floating-point precision (fp16, or fp32 internally depending on tensor core configuration), which removes int32 downscaling.
+* **Absence of Requantization Boundaries:** GEMM outputs remain float16, so domain conversion to integer is absent. This path operates outside Chapter 7 requantization-budget constraints.
+* **Altered Purpose of Operator Fusion:** Fusion still improves system performance by reducing launch overhead and memory traffic, often by fusing dequantization into GEMM loading. Its purpose here is throughput and efficiency rather than downstream rounding-error control.
 
-Consequently, the singular source of quantization noise in this paradigm is the static representation error of the weights themselves (the delta between the uncompressed float16 parameter and its discrete int4 or int8 code). Because this error is immutable and completely decoupled from execution-time inputs, there is no activation calibration step, no data-dependent variance, and zero risk of calibration drift. The complex *Cumulative Rounding Noise* pattern introduced in Chapter 13 simply does not manifest in a boundary-accumulation form during weight-only serving.
+The remaining quantization noise source is static weight representation error: the delta between original float16 weights and their int4/int8 codes. This error stays deterministic across runtime inputs and avoids activation calibration drift. Chapter 13 *Cumulative Rounding Noise* appears here as fixed representation error rather than boundary accumulation.
 
-> **Canonical Category: Error Insulation** > Weight-only serving architectures remain completely insulated from Cumulative Rounding Noise (boundary form) and Calibration Mismatch risks. The remaining mathematical vulnerability is bounded entirely by Resolution Collapse within the weight grid itself, which is controlled strictly via group size selection.
+> **Canonical Category: Error Insulation** > Weight-only serving avoids boundary-form Cumulative Rounding Noise and Calibration Mismatch tied to activation quantization. The main residual vulnerability is Resolution Collapse in the weight grid, controlled by group size.
 
 ---
 
-## The KV-Cache: The Secondary Memory Bottleneck
+## KV-Cache Memory Bandwidth
 
-While weight-only quantization systematically mitigates the weight-loading bottleneck during generation, long-context LLM execution introduces a second critical memory bottleneck: the **Key-Value (KV) cache**.
+Weight-only quantization reduces weight-loading cost during generation. Long-context LLM execution introduces a second memory bottleneck: the **Key-Value (KV) cache**.
 
-During autoregressive generation, each transformer layer caches the Key and Value tensor projections for all historical tokens in the sequence to avoid redundant recomputation. For a 70B model configuration featuring 80 layers, 8 Grouped-Query Attention (GQA) KV heads, and a head dimension of 128, the KV-cache allocation required per single token is calculated as follows:
+During autoregressive generation, each transformer layer stores Key and Value projections for prior tokens to avoid recomputation. For a 70B model with 80 layers, 8 Grouped-Query Attention (GQA) KV heads, and head dimension 128, per-token KV-cache storage is:
 
 \\[80 \text{ layers} \times 2 \ (\text{K and V}) \times 8 \text{ heads} \times 128 \text{ dim} \times 2 \text{ bytes (float16)} = 327,680 \text{ bytes} \approx 320 \text{ KB per token}\\]
 
-Scaling this context footprint reveals how rapidly memory consumption shifts at runtime:
+Context scaling:
 * **At a context of 8,192 tokens:** \\(320 \text{ KB} \times 8,192 = 2.56 \text{ GB}\\)
 * **At a context of 128,000 tokens:** \\(320 \text{ KB} \times 128,000 = 40 \text{ GB}\\)
 
-The KV-cache scales linearly with both sequence length and batch size, requiring a complete round-trip read from High Bandwidth Memory (HBM) at every sequential decoding step. For deep, long-context context windows, the memory bandwidth traffic required to load the KV-cache can easily rival or surpass the bandwidth cost of streaming the static model weights themselves.
+KV-cache size grows linearly with sequence length and batch size, and decode reads it from HBM at each step. For deep long-context runs, KV-cache bandwidth can match or exceed static weight streaming bandwidth.
 
-KV-cache quantization directly addresses this runtime expansion. Compressing keys and values into int8 format immediately reduces the memory footprint by 50%. Native fp8 formats (explored in Chapter 19) offer identical capacity savings while minimizing precision dropouts, leveraging a non-uniform floating-point grid that natively maps to activation distributions.
+KV-cache quantization reduces this growth. Int8 keys and values cut footprint by 50%. Native fp8 formats (Chapter 19) provide the same capacity reduction with a non-uniform floating-point grid that often matches activation distributions better.
 
-However, from a hardware compilation and numerical perspective, KV-cache quantization is fundamentally decoupled from weight-only quantization mechanics:
+KV-cache quantization and weight-only quantization differ in compilation and numerical behavior:
 
-* **Static vs. Dynamic Lifecycles:** Model weights are static parameters, allowing them to be quantized once offline or at initial model load time. Conversely, KV-cache entries are generated *dynamically* at runtime; each newly appended token appends fresh tensor slices that must be quantized on-the-fly inside the inference execution path.
-* **Offline Calibration vs. Online Extraction:** Weight distributions can be fully profiled and calibrated prior to deployment. KV-cache activation distributions are dictated entirely by the active runtime input sequence and cannot be predicted ahead of time. Scale factors must be extracted online, per-head and per-layer, and adjusted continuously as the context length increases.
-* **Deterministic vs. Stochastic Noise Budgets:** Weight quantization error remains completely fixed and deterministic throughout production execution. KV-cache quantization error exhibits high variance across different generation sequences, producing distinct activation distributions and shifting quantization noise patterns depending on the content of the prompt.
+* **Static vs. Dynamic Lifecycles:** Weights are static parameters quantized once offline or at load time. KV-cache entries are dynamic runtime state appended token by token and quantized inside the inference path.
+* **Offline Calibration vs. Online Extraction:** Teams profile weight distributions before deployment. KV-cache distributions depend on live input sequences, so runtime extracts scales online per layer and head as context evolves.
+* **Deterministic vs. Stochastic Noise Budgets:** Weight quantization error remains fixed. KV-cache quantization error varies across sequences because activation distributions vary with prompts.
 
-> **Canonical Category: Runtime State Degradation** > Quantizing the KV-cache reintroduces *Calibration Mismatch* risks (where scale factors must be derived online from an incomplete or highly local context window) and *Tail Clipping* risks (causing saturation clipping if the scaling factor bounds are not aggressively updated as token sequences evolve). This places KV-cache quantization squarely within the dynamic activation quantization paradigm analyzed in Chapter 12.
+> **Canonical Category: Runtime State Degradation** > KV-cache quantization introduces *Calibration Mismatch* risk from online scale estimation and *Tail Clipping* risk when evolving sequences exceed current bounds. This places KV-cache quantization in the dynamic activation quantization regime from Chapter 12.
 
-KV-cache quantization is explored in depth in Chapter 18.
+KV-cache quantization is covered in Chapter 18.
 
 ---
 
-## Conceptual Consolidation
+## Weight-Only Quantization Design Principles
 
-Weight-only quantization directly targets the binding constraint of contemporary large language model deployment: memory bandwidth consumption during parameter streaming. Activations are preserved in native floating-point precision (float16 or bfloat16) during the autoregressive decode phase because their tensor footprints are remarkably small, rendering the bandwidth savings of activation compression numerically negligible. 
+Weight-only quantization targets memory bandwidth for parameter streaming in LLM decode. Activations remain in float16 or bfloat16 because their decode-time footprint is small.
 
-To overcome the discrete resolution limitations inherent to low bit-widths like int4, group-wise quantization introduces fine-grained precision management. By partitioning rows into isolated sub-segments and assigning localized scale factors, it prevents wide parameter distributions from truncating subtle signal variations. This configuration establishes group size (\\(g\\)) as an explicit architectural knob, enabling systems engineers to trade off representation accuracy against metadata memory overhead.
+Group-wise quantization restores resolution at low bit-widths such as int4 by assigning local scales to local ranges. Group size \\(g\\) acts as a direct control for the trade-off between accuracy and metadata cost.
 
-Consequently, the core engineering question for weight-only architecture shifts away from a broad debate over precision format, focusing instead on defining the optimal group size. Resolving this choice requires a careful balancing of the underlying model's architectural sensitivity to quantization noise against the hardware platform's tolerance for metadata storage and memory tracking overhead.
+In practice, weight-only design focuses on selecting group size for model sensitivity and hardware overhead limits.

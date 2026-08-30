@@ -1,14 +1,12 @@
-# Appendix B: End-to-End Numeric Walkthrough
+# Appendix B: End-to-End Quantization Example
 
-## From Float to Quantized: One Model, All the Way Through
+## Quantization Workflow
 
-**If you have read Chapters 1–19, you already have every concept needed to follow this walkthrough.** This appendix is the test: if you can predict the output at each step before reading the answer, you have internalized the material. If a step surprises you, the chapter reference tells you exactly where to revisit.
-
-This appendix takes a small model through the entire quantization pipeline — calibration, scale computation, boundary counting, error prediction, and accuracy comparison — composing every concept from the book into a single worked example.
+This appendix applies calibration, scale computation, boundary analysis, error estimation, and accuracy comparison to a small model. Chapter references identify the derivation of each method.
 
 ---
 
-## The Model
+## Example Model
 
 A 3-layer feedforward classifier:
 
@@ -20,15 +18,15 @@ A 3-layer feedforward classifier:
 Total parameters: \\((4 \times 8 + 8) + (8 \times 8 + 8) + (8 \times 2 + 2) = 40 + 72 + 18 = 130\\) weights and biases.
 
 Float32 model size: \\(130 \times 4 = 520\\) bytes.
-Int8 model size (weights only): \\(130 \times 1 + \text{scales} \approx 140\\) bytes.
+Quantized parameter size with int8 weights and int32 biases: \\(112 \times 1 + 18 \times 4 = 184\\) bytes, excluding metadata and alignment.
 
-(We ignore scale/zero-point metadata and packing overhead for simplicity. In this toy model, metadata is a handful of bytes; in real models it is a small fraction of weight data — see Chapter 16.)
+Scale, zero-point, packing, and alignment overhead depends on the deployment format. Chapter 16 describes this overhead for larger models.
 
 ---
 
-## Step 1: Calibrate
+## Step 1: Calibration
 
-Run 64 calibration inputs through the float32 model. At each quantization boundary, an observer records the activation range.
+The calibration procedure runs 64 representative inputs through the float32 model. An observer records the activation range at each quantization boundary.
 
 | Boundary | Location | Observed Min | Observed Max | Range |
 |---|---|---|---|---|
@@ -36,9 +34,7 @@ Run 64 calibration inputs through the float32 model. At each quantization bounda
 | B2 | After Layer 2 + ReLU | 0.0 | 5.17 | 5.17 |
 | B3 | After Layer 3 (logits) | -2.83 | 4.61 | 7.44 |
 
-Weight ranges (computed directly, no calibration needed):
-
-*Output artifact: observer table with per-boundary activation ranges.*
+Weight ranges come directly from the trained parameters:
 
 | Layer | Weight Min | Weight Max | Range |
 |---|---|---|---|
@@ -48,9 +44,9 @@ Weight ranges (computed directly, no calibration needed):
 
 ---
 
-## Step 2: Compute Scales and Zero-Points
+## Step 2: Scale and Zero-Point Computation
 
-Using asymmetric uint8 quantization for activations (post-ReLU values are non-negative) and symmetric int8 for weights:
+The example uses asymmetric uint8 quantization for activations and symmetric int8 quantization for weights. Post-ReLU activations have a lower bound of zero.
 
 **Activation scales:**
 
@@ -68,13 +64,11 @@ Using asymmetric uint8 quantization for activations (post-ReLU values are non-ne
 | W2 | \\(0.53 / 127 = 0.004173\\) | \\(0.004173 \times 0.01341 = 0.00005598\\) |
 | W3 | \\(0.81 / 127 = 0.006378\\) | \\(0.006378 \times 0.02027 = 0.0001293\\) |
 
-*Output artifact: quantization parameter table \\((S, Z)\\) for every activation boundary and weight layer.*
-
 ---
 
-## Step 3: Count Boundaries
+## Step 3: Boundary Count
 
-Trace the data flow through the quantized graph:
+The quantized graph contains the following data-flow boundaries:
 
 1. Input quantized to int8 → **Boundary 0** (input quantization)
 2. Layer 1: int8 × int8 → int32 accumulator. Bias added in int32. ReLU in int32. → **Boundary 1**: int32 → int8
@@ -83,13 +77,11 @@ Trace the data flow through the quantized graph:
 
 **Total boundaries: 4** (including input quantization).
 
-Each boundary introduces rounding error (round-to-nearest throughout). With Conv-ReLU fusion (Chapter 8), the ReLU does not add a separate boundary — it is applied within the int32 domain before the requantization step (typically fused into the requant epilogue).
-
-*Output artifact: a boundary ledger listing B0–B3 with their locations and scales.*
+Each boundary uses round-to-nearest and introduces rounding error. Linear-ReLU fusion applies ReLU in the int32 accumulator domain before the requantization epilogue, so ReLU adds no separate quantization boundary (Chapter 8).
 
 ---
 
-## Step 4: Predict Error
+## Step 4: Error Prediction
 
 Using the noise model from Chapter 5 (\\(\text{Var}(\epsilon) = S^2/12\\)):
 
@@ -108,73 +100,67 @@ Layer 2 has a dot product of width \\(N = 8\\). The output noise from weight qua
 
 $$\text{Var}(\epsilon_{\text{L2}}) \approx N \times \frac{S_w^2}{12} \times \mathbb{E}[x^2]$$
 
-With \\(S_w = 0.004173\\), \\(N = 8\\), and \\(\mathbb{E}[x^2] \approx 1.0\\) (typical for post-ReLU activations in this range):
+Assume \\(S_w = 0.004173\\), \\(N = 8\\), and \\(\mathbb{E}[x^2] \approx 1.0\\) for this example:
 
 $$\text{Var}(\epsilon_{\text{L2}}) \approx 8 \times \frac{0.004173^2}{12} \times 1.0 = 8 \times 1.45 \times 10^{-6} = 1.16 \times 10^{-5}$$
 
-This noise then passes through Boundary 2's requantization, adding its own \\(\text{Var} = 3.42 \times 10^{-5}\\).
+Boundary 2 requantization adds \\(\text{Var} = 3.42 \times 10^{-5}\\) under the independent uniform-noise approximation.
 
 **Cumulative noise at the output (rough estimate):**
 
-The noise from each boundary compounds through subsequent layers. A conservative upper bound: sum the variances at each boundary (ignoring amplification by weights, which can increase or decrease the noise depending on weight magnitudes):
+Summing boundary variances gives a first-order estimate that omits propagation through layer weights:
 
 $$\text{Var}_{\text{total}} \approx 8.33 \times 10^{-6} + 1.50 \times 10^{-5} + 3.42 \times 10^{-5} + 7.10 \times 10^{-5} \approx 1.29 \times 10^{-4}$$
 
 $$\sigma_{\text{total}} \approx 0.0114$$
 
-For output logits with a typical range of [-2.83, 4.61] (7.44 units), a noise standard deviation of 0.011 is roughly 0.15% of the range. This is small — a classification task should tolerate this level of noise without significant accuracy loss.
-
-*Output artifact: variance ledger per boundary + cumulative \\(\sigma_{\text{total}}\\).*
+For output logits spanning [-2.83, 4.61], a standard deviation of 0.011 equals approximately 0.15% of the observed range. Accuracy impact also depends on class margins, so output error must be measured against the evaluation set.
 
 ---
 
-## Step 5: Compare Prediction with Reality
+## Step 5: Predicted and Observed Error Comparison
 
-Run the same 64 calibration inputs through both the float32 and int8 models. Measure the actual output differences:
+The comparison runs the same 64 inputs through the float32 and int8 models. The observed values below illustrate results consistent with the stated assumptions; an actual deployment requires measurements from the specified model and data.
 
 | Metric | Predicted | Observed (typical) |
 |---|---|---|
 | Output noise \\(\sigma\\) | 0.011 | 0.008 – 0.015 |
 | Max output deviation | ~3σ ≈ 0.034 | 0.02 – 0.04 |
-| Classification accuracy drop | < 0.5% | 0.1 – 0.3% |
+| Classification accuracy drop | Model-dependent | 0.1 – 0.3% (illustrative) |
 
-The prediction and observation are consistent. The noise model provides the right order of magnitude. The small discrepancy arises because:
+The illustrative observation has the same order of magnitude as the estimate. Differences arise from three omitted effects:
 
-- The independent-noise assumption slightly overestimates (errors partially cancel across the dot product due to sign mixing).
-- Weight quantization error interacts with activation quantization error in ways the simple additive model does not capture.
-- ReLU clips negative noise, which can slightly reduce noise variance after activation.
+- Signed dot-product terms can produce partial error cancellation.
+- Weight and activation quantization errors interact.
+- ReLU clips negative perturbations and changes the post-activation error distribution.
 
 **Sanity checks:**
 - All zero-points are within [0, 255]: \\(z_{B1}=0\\), \\(z_{B2}=0\\), \\(z_{B3}=97\\). ✓
-- Clamp rate during calibration is ~0% (no values outside observed range by definition). ✓
+- Clamp rate on the calibration sample is 0% when min-max observers define the range. ✓
 - Predicted \\(\sigma\\) (0.011) roughly matches observed range (0.008–0.015). ✓
-
-*Output artifact: measured diff table + sanity check confirmation.*
 
 ---
 
-## Step 6: What If It Had Failed?
+## Step 6: Outlier Diagnosis Example
 
-Suppose this model had an outlier problem. If Layer 1's activations had a single channel reaching 50.0 (instead of 3.42), the min-max scale would be:
+Consider a Layer 1 activation channel with a maximum of 50.0 instead of 3.42. The min-max scale becomes:
 
 $$S_{\text{B1}} = 50.0 / 255 = 0.196$$
 
-The noise variance at B1 jumps to \\(0.196^2 / 12 = 0.0032\\) — a 213× increase. The output noise \\(\sigma\\) would rise from 0.011 to approximately 0.057, and the classification accuracy drop would be 3–5%.
+The B1 noise variance becomes \\(0.196^2 / 12 = 0.0032\\), approximately 213 times the original value. The corresponding boundary-noise standard deviation is \\(\sqrt{0.0032} \approx 0.057\\). Propagated output error and accuracy impact require the downstream weights and evaluation data.
 
-**Diagnosis using Chapter 13's order:**
+**Diagnosis using the Chapter 13 sequence:**
 1. Graph boundaries: 4, as expected. ✓
-2. Silent fallbacks: none (all ops are linear + ReLU). ✓
-3. Scale alignment: no elementwise ops, no mismatch. ✓
-4. Calibration: check the 99th-percentile-to-max ratio. Here: \\(3.1 / 50.0 = 0.062\\). Ratio is 16:1 — well above the 10:1 outlier explosion threshold. **Diagnosis: Outlier Explosion (Pattern 1).**
-5. Fix: switch to percentile observer. Set range to [-0.0, 3.1]. The outlier clips, but 99.99% of values get full resolution.
+2. Operator coverage: all linear and ReLU operations use quantized kernels. ✓
+3. Scale alignment: the graph contains no elementwise merge that requires scale alignment. ✓
+4. Calibration: the maximum-to-99th-percentile ratio is \\(50.0 / 3.1 \approx 16.1\\), which indicates that the maximum consumes a disproportionate part of the range. **Diagnosis: Outlier Explosion (Pattern 1).**
+5. Mitigation: a percentile observer with range [0.0, 3.1] clips values above the selected percentile and allocates the quantization grid to the central distribution. Evaluation determines whether this trade-off improves accuracy.
 
 *Canonical category: Distribution Mismatch / Budget Waste, manifesting as Outlier Explosion (Pattern 1, Chapter 13).*
 
-*Output artifact: diagnosis + fix recommendation.*
-
 ---
 
-## The Complete Pipeline
+## Pipeline Summary
 
 This walkthrough composed every major concept:
 
@@ -185,6 +171,6 @@ This walkthrough composed every major concept:
 | Count boundaries | int32 → int8 at each layer output | 6, 7 |
 | Predict error | \\(\text{Var}(\epsilon) = S^2/12\\), accumulates across boundaries | 5, 7 |
 | Diagnose failure | Check graph → fallbacks → alignment → calibration → sensitivity | 13 |
-| Fix | Percentile observer, SmoothQuant, mixed precision, or don't quantize | 9, 15, 12, 13 |
+| Mitigate | Percentile observer, SmoothQuant, or mixed precision | 9, 15, 12, 13 |
 
-A practitioner who can execute this pipeline — calibrate, count, predict, measure, diagnose — can handle any quantization deployment. The individual chapters provide the depth. This walkthrough provides the composition.
+The pipeline combines calibration, boundary counting, error estimation, measurement, and diagnosis. The referenced chapters provide the assumptions and deployment constraints for each step.
