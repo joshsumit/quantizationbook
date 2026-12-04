@@ -1,89 +1,77 @@
-﻿# Chapter 1: Quantization Objectives and System Benefits
+﻿# Quantization Objectives and System Benefits
 
-This chapter defines the deployment constraints that motivate model quantization. A 7-billion-parameter model occupies about 28 GB in Float32 and about 7 GB in INT8. Weight storage, memory bandwidth, and KV-cache growth set much of the memory and latency profile of large-model inference.
+Deploying large language models at scale introduces fundamental hardware and memory constraints. A model with 7 billion parameters requires approximately 28 GB of storage for its weights in FP32 precision, compared with approximately 7 GB in INT8 representation, excluding quantization metadata and other runtime memory requirements. Inference performance and cost depend heavily on factors such as weight storage, memory bandwidth, and KV-cache growth. Quantization reduces the precision used to represent model values, potentially lowering memory requirements and improving inference efficiency.
 
 ## Quantization Definition
 
-Quantization maps floating-point values to a finite integer code set through a scale factor. The scale maps integer codes back to real values. Low-precision representations reduce storage and can increase inference throughput on hardware with integer or low-precision arithmetic units.
+FP32 is a 32-bit floating-point format that provides a wide numerical range and approximately seven decimal digits of precision. It is useful for numerical operations during neural network training, although modern training systems also use mixed-precision formats such as FP16 and BF16. This 4-byte format significantly increases the memory footprint and bandwidth required during inference, compounding model storage requirements and inflating memory traffic across the system bus.
 
-During standard training, networks commonly use 32-bit floating-point precision (\\(\text{Float32}\\)). Float32 provides more than four billion bit patterns and supports the numerical range required by training gradients and model activations. Its four-byte representation also increases model storage and memory traffic during deployment.
+Model quantization addresses this overhead by mapping floating-point values to discrete numerical representations. INT8 and INT4 representations can encode up to 256 and 16 distinct integer values, respectively. Quantization schemes map floating-point values to these discrete representations using scale factors and, in affine quantization, zero-points. This reduction decreases the storage required for model weights and can lower memory traffic during inference. On hardware with efficient support for the chosen quantization format, it can also enable faster low-precision computation, although conversion overhead and kernel implementation affect the realized gains.
 
-Quantization replaces 32-bit values with 8-bit (\\(\text{INT8}\\)) or 4-bit (\\(\text{INT4}\\)) representations. These formats provide 256 or 16 codes per value. The smaller representations reduce model storage and memory traffic, and compatible processors can execute them through specialized low-precision datapaths.
-
-The reduced code set introduces quantization error by approximating original values. The following chapters locate this error in the model pipeline, trace its propagation, and describe methods that measure and control its effect on model accuracy.
-
----
+Quantization introduces error because continuous floating-point values are mapped to a finite set of discrete representable levels. The magnitude of this error depends on the quantization scheme, scale, and distribution of the values being quantized. Subsequent chapters locate this error within the model pipeline, trace its propagation across layers, and detail methods to measure and mitigate its impact on model accuracy.
 
 ## Memory and Compute Bottlenecks
 
-A modern accelerator or graphics processor executes trillions of arithmetic operations per second. Peak compute throughput is measured in \\(\text{TFLOP/s}\\), where one tera-operation represents \\(10^{12}\\) operations. In many inference workloads, memory movement limits utilization before arithmetic throughput reaches peak.
+A modern accelerator or graphics processor executes trillions of arithmetic operations per second. Peak floating-point compute throughput is commonly measured in TFLOP/s, where one TFLOP/s represents $10^{12}$ floating-point operations per second. In many large-model inference workloads, data transfers between off-chip memory (DRAM) and on-chip compute units are a major performance bottleneck. Whether memory bandwidth dominates depends on the workload's arithmetic intensity, batch size, context length, and hardware configuration. A workload is *memory-bandwidth-bound* when the rate of data transfer limits its performance and *compute-bound* when arithmetic throughput is the primary constraint.
 
-Data transfer between off-chip memory and compute units often sets the main constraint. A workload is *memory-bandwidth-bound* when data transfer limits arithmetic utilization and *compute-bound* when arithmetic operations limit throughput. Production language models, especially during low-batch autoregressive generation, often spend a large share of execution time moving weights and cache data.
+During low-batch autoregressive generation, large dense models are often memory-bandwidth-bound because each decoding step must access model weights and may also need to read and update the attention key-value (KV) cache. The relative cost of these transfers depends on model size, context length, batch size, attention implementation, and hardware characteristics.
 
-Consider a 7-billion-parameter model stored in \\(\text{Float32}\\). The parameters occupy 28 GB. In a weight-streaming deployment, inference reads the model weights from memory during each generated token step.
+Consider a 7-billion-parameter model stored in FP32, occupying a 28 GB weight footprint. For a dense model in a low-batch, memory-bandwidth-bound decoding regime, each generated token may require reading most model weights from off-chip memory. The actual traffic depends on batch size, weight reuse, caching, model architecture, and execution strategy.
 
-With a maximum memory bandwidth of 900 GB/s, the transfer time for the full model footprint is:
+Assume an illustrative sustained memory bandwidth of $900\text{ GB/s}$. Under the simplifying assumption that the complete weight footprint must be read from off-chip memory for each decoding step, the idealized weight-transfer time can be estimated for each precision as follows. For INT8, each weight requires one byte, reducing the nominal weight footprint to approximately 7 GB. For INT4, two weights can be packed into one byte, reducing the nominal footprint to approximately 3.5 GB. These estimates assume 7 billion parameters and exclude quantization metadata, alignment, padding, and other runtime memory requirements.
 
-\\[\text{Transfer Time} = \frac{28\text{ GB}}{900\text{ GB/s}} \approx 0.0311\text{ seconds}\\]
+The theoretical weight-transfer times for these formats are summarized below:
 
-The transfer takes about 31 milliseconds. This example isolates the memory component of token latency; complete latency also includes arithmetic, synchronization, kernel launch, and other system costs.
+\\[\text{FP32 Transfer Time} = \frac{28\text{ GB}}{900\text{ GB/s}} \approx 0.0311\text{ seconds}\\]
 
-INT8 quantization reduces the parameter storage to about 7 GB because each weight occupies 1 byte instead of 4. At the same bandwidth, the corresponding transfer time is:
+\\[\text{INT8 Transfer Time} = \frac{7\text{ GB}}{900\text{ GB/s}} \approx 0.0078\text{ seconds}\\]
 
-\\[\text{Transfer Time} = \frac{7\text{ GB}}{900\text{ GB/s}} \approx 0.0078\text{ seconds}\\]
+\\[\text{INT4 Transfer Time} = \frac{3.5\text{ GB}}{900\text{ GB/s}} \approx 0.0039\text{ seconds}\\]
 
-This drop to roughly 7.8 milliseconds provides a \\(4\times\\) reduction in transfer time from lower memory bandwidth demand. An \\(\text{INT4}\\) representation reduces the parameter footprint to about 3.5 GB and the transfer time to about 3.9 milliseconds. Across these settings, reducing bytes moved per token step drives much of the latency gain.
-
----
+For FP32, this corresponds to approximately 31 milliseconds of theoretical weight-transfer time per token step, assuming the full 28 GB weight footprint must be transferred at the stated bandwidth. Relative to FP32, INT8 reduces the idealized weight-transfer time by a factor of four, while INT4 reduces it by a factor of eight. These are idealized estimates of the weight-transfer component, not predictions of end-to-end token latency. Actual latency and performance improvements depend on achieved bandwidth, caching, computation, synchronization, kernel overhead, and other system costs.
 
 ## Energy Scales with Data Movement
 
-Arithmetic operations consume relatively little energy. On a modern 7nm-class process node, a single 8-bit integer multiplication consumes roughly 0.2 picojoules (\\(\text{pJ}\\)), whereas a 32-bit floating-point multiplication costs approximately 3.7 pJ. This is about an \\(18\times\\) difference per operation.
+Memory transfers can consume substantially more energy than individual arithmetic operations. Mark Horowitz's *Computing's Energy Problem (and What We Can Do About It)* (ISSCC 2014) presents illustrative energy estimates of approximately 0.2 picojoules (pJ) for an 8-bit multiplication and 3.7 pJ for a 32-bit floating-point multiplication. These values correspond to an approximately 18-fold difference in arithmetic energy. They are representative estimates from a particular hardware model, not universal values for current processors.
 
-Moving a single 32-bit value from off-chip Dynamic Random-Access Memory (\\(\text{DRAM}\\)) to the compute core costs roughly 640 pJ. This transfer cost exceeds the \\(\text{Float32}\\) multiplication energy by over \\(170\times\\) and the \\(\text{INT8}\\) multiplication energy by over \\(3{,}200\times\\).
+The same energy model estimates approximately 640 pJ for a 32-bit read from off-chip DRAM. This is roughly 173 times the estimated energy of an FP32 multiplication and 3,200 times that of an 8-bit multiplication. These ratios illustrate why data movement can dominate arithmetic energy in some workloads. However, the estimates depend on the assumed technology, memory type, and accounting methodology, and should not be interpreted as measurements of energy consumption on a modern AI accelerator.
 
-Data movement therefore contributes substantially to inference energy. Wire capacitance and physical distance between memory and compute increase the cost of each transfer. Compressing representations from 32 bits to 8 or 4 bits reduces memory traffic and lowers deployment energy and storage.
+The physical distance between memory and compute, together with interconnect capacitance, contributes to data-transfer energy. Quantization can reduce total weight-transfer energy by reducing the number of bits required to represent model weights. The realized savings depend on memory-system behavior, quantization metadata, hardware support, kernel efficiency, and the workload's memory-access patterns.
 
----
+*Sources:*
+
+* Horowitz, M. (2014). *Computing's Energy Problem (and What We Can Do About It)*. ISSCC 2014.
 
 ## Limits of Hardware Scaling
 
-The gap between compute performance and memory bus throughput reflects a persistent physical asymmetry. Over the past two decades, peak arithmetic throughput across major silicon architectures increased by roughly 60,000\\(\times\\), whereas off-chip memory bandwidth increased by about 100\\(\times\\).
+The gap between compute throughput and memory bandwidth is a persistent challenge in accelerator architecture. Arithmetic throughput has generally scaled faster than off-chip memory bandwidth, meaning modern processors can perform significantly more operations for each byte transferred from memory. In bandwidth-bound workloads, data movement can limit performance even when some arithmetic capacity remains underutilized. The magnitude of this gap depends on hardware generations, numerical precision, and performance metrics being compared.
 
-A historical comparison quantifies this divergence. A datacenter graphics processor in the early 2000s delivered roughly 1 \\(\text{TFLOP}\\) of peak compute with 50 GB/s of memory bandwidth, which gives \\(1{,}000\text{ GFLOPs} / 50\text{ GB/s} = 20\\) \\(\text{FLOPs}\\) per byte of transferred data. By 2024, an enterprise AI accelerator delivers approximately 2,000 \\(\text{TFLOPs}\\) with 3,000 GB/s of bandwidth, which gives \\(2{,}000{,}000\text{ GFLOPs} / 3{,}000\text{ GB/s} \approx 667\\) \\(\text{FLOPs}\\) per byte. Compute capacity grew by about \\(2{,}000\times\\) while bandwidth grew by about \\(60\times\\), so modern chips are over \\(33\times\\) more compute-dense relative to memory bandwidth.
+A comparison of compute throughput and memory bandwidth illustrates this architectural tension. For illustration, a hypothetical accelerator with a peak compute throughput of 1 TFLOP/s and a memory bandwidth of 50 GB/s would have a peak compute-to-bandwidth ratio of 20 FLOPs per byte.
 
+By comparison, NVIDIA specifies peak FP16 or BF16 Tensor Core throughput of up to 1,979 TFLOP/s for the H100 SXM GPU when sparsity is enabled, alongside 3.35 TB/s of memory bandwidth. Dividing peak compute throughput by the stated bandwidth gives a nominal ratio of approximately 590 FLOPs per byte. This ratio combines sparsity-enabled compute throughput with the GPU's memory-bandwidth specification; it is a theoretical comparison metric, not a measure of achieved inference performance. Because the result depends on numerical precision and sparsity assumptions, it should not be compared directly with ratios calculated using different conventions. Nevertheless, the example illustrates why peak compute throughput must be evaluated alongside memory bandwidth.
 
-Wider memory buses and faster memory cells increase thermal, area, and signal-integrity costs. Quantization responds to this hardware constraint by increasing the information density of each byte transferred across the bus.
+*Sources:*
 
----
+* [NVIDIA H100 Specifications](https://www.nvidia.com/en-in/data-center/h100): FP16/BF16 Tensor Core throughput and memory bandwidth.
+
+Increasing off-chip memory bandwidth can require additional interface resources, power, and silicon area. Quantization addresses part of this data-movement bottleneck by reducing the number of bits needed to represent model weights, allowing more parameters to be transferred per unit of memory bandwidth.
 
 ## Accuracy-Efficiency Trade-Off
 
-Low-precision execution reduces storage and memory traffic while introducing a representational constraint. Mapping a continuous value to a 256-level or 16-level grid removes fine numerical distinctions from the integer representation.
+Low-precision quantization reduces the number of representable values available for each weight or activation. INT8 and INT4 provide up to 256 and 16 integer codes, respectively, so multiple original floating-point values may map to the same quantized code. The resulting approximation error can affect model quality, depending on the quantization scheme and the sensitivity of the model to these changes.
 
-The effect on model accuracy depends on layer architecture, task, and value distributions. Some networks tolerate aggressive quantization with small accuracy changes, while others require wider ranges or higher precision.
+Some models retain most of their original performance at 8-bit or even 4-bit weight precision, whereas others require more conservative quantization strategies or higher precision in sensitive layers. Accuracy should therefore be evaluated empirically on the target model and workload, using task-appropriate evaluation metrics.
 
-The following chapters analyze these accuracy differences and examine how activations and the autoregressive Key-Value (\\(\text{KV}\\)) cache interact with memory during runtime execution.
+Subsequent chapters analyze these accuracy differences and examine how activations and the autoregressive key-value (KV) cache interact with memory bandwidth during runtime execution.
 
----
-
-## Quantization Pipeline
-
-The end-to-end quantization pipeline shows how a tensor changes during execution. Each stage corresponds to a topic developed later in the book.
-
----
-
->## Quantization End-to-End Pipeline
+## Quantization End-to-End Pipeline
 
 <div style="background:#121214; padding:14px; border-radius:10px;">
 	<img src="diagrams/pipline.svg" alt="Quantization - End-to-End Pipeline" style="width:100%; height:auto; display:block;" />
 </div>
 
-
-Chapter 9 examines the pipeline stages individually, and Appendix B applies the complete process to a numerical example. Together, they provide a method for estimating representation error before implementation.
-
----
+The end-to-end quantization pipeline illustrates how a tensor transitions across calibration, representation mapping, kernel execution, and runtime inference. Each stage corresponds to core topics covered in detail throughout the subsequent chapters of this book.
 
 ## Summary
 
-Modern deep-learning inference depends strongly on memory bandwidth alongside arithmetic throughput. Reducing parameter bit width lowers storage, memory traffic, and transfer energy. These properties make quantization a central deployment technique for large production models.
+Quantization reduces model-weight storage requirements and can lower memory traffic, inference latency, and energy consumption. These benefits are especially important in memory-bandwidth-bound workloads, where transferring model weights can account for a substantial share of token-generation time. The realized gains depend on hardware support, execution efficiency, and the accuracy trade-offs introduced by lower-precision representations.

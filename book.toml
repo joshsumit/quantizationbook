@@ -13,4 +13,5 @@ default-theme = "navy"
 preferred-dark-theme = "navy"
 git-repository-url = ""
 additional-css = []
+additional-js = ["mathjax-config.js"]
 mathjax-support = true

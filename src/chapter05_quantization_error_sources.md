@@ -6,7 +6,58 @@ This chapter defines the error sources introduced by quantizing weights and acti
 
 Quantization introduces three error classes: rounding, clipping, and representation error. Each class has a distinct cause, scale, and mitigation path.
 
+Continuous intervals of real numbers contain infinitely many values, so mapping them into a limited set of 16 or 256 integer codes introduces two types of approximation error: rounding error and clipping error.
+
+```
+                   Real Number Line (r)
+<=======|===================|===================|========>
+     r_min                                    r_max
+       |                                        |
+       |<------------ In-Range Region --------->|
+       |             (Rounding Error)           |
+       |                                        |
+  [Clipping]                                [Clipping]
+ (Values < r_min                           (Values > r_max
+  clamped to q_min)                         clamped to q_max)
+
+```
+
+### Rounding Error
+
+Rounding error occurs when a floating-point value falls **inside** the selected min/max range $[r_{\min}, r_{\max}]$, but lies between two discrete representable integer codes. Under round-to-nearest rules, the value is rounded to the closest integer code.
+
+When a value is mapped to its nearest quantization level without clipping, its absolute rounding error is at most half the scale step, $(S/2)$. This bound assumes round-to-nearest quantization and does not apply to values that saturate at the representable boundaries.
+
+### Clipping Error
+
+Clipping error occurs when a floating-point value falls **outside** the representable range $[r_{\min}, r_{\max}]$.
+
+* Any value $r > r_{\max}$ is clamped to $q_{\max}$.
+* Any value $r < r_{\min}$ is clamped to $q_{\min}$.
+
+Unlike rounding error, clipping error has no fixed upper bound relative to the quantization step. Once a value exceeds the representable range, it is saturated at the nearest boundary, and its absolute error increases with the distance between the original value and that boundary.
+
+**Example:** 
+Consider a representable real-valued interval of $[-1.0, 1.0]$. If an input value reaches $r = 1.5$, it exceeds the upper boundary and clipped to $1.0$. The resulting absolute clipping error is $\vert{}1.5 - 1.0\vert{} = 0.5$, which is drastically larger than typical rounding errors.
+
 ---
+
+### The Range–Precision Trade-Off
+Quantization engineering requires selecting the real-valued interval $[r_{\min}, r_{\max}]$. 
+
+$$\text{Bit Width } b \text{ is fixed } \implies \text{ Number of integer codes } L=2^b \text{ is constant}$$
+
+These fixed integer codes must be distributed across the selected floating-point interval. As the interval becomes wider, the distance between adjacent representable values increases; as the interval becomes narrower, that distance decreases.
+
+* **Setting a Wide Interval ($[-10, 10]$):** Eliminates clipping errors because outliers fit inside $[r_{\min}, r_{\max}]$. However, spreading 256 codes across a width of 20 forces larger gaps between neighboring codes, causing **larger rounding errors** for typical values.
+
+Accommodates larger magnitudes within the selected range, reducing the risk of clipping for those values. However, distributing a fixed number of codes across a wider interval increases the scale step and the rounding error for typical values.
+
+* **Setting a Narrow Interval ($[-0.5, 0.5]$):** Packs the same 256 codes into a much smaller range, creating smaller gaps between neighboring codes and reducing rounding error for typical values. However, any activation larger than $0.5$ experiences **severe clipping error**.
+
+Decreases the scale step and improves resolution within the selected range. However, values outside that range may be clipped, producing substantially larger errors.
+
+
 
 ## Rounding Error
 
