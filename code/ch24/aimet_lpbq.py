@@ -1,11 +1,11 @@
-"""Chapter 25, Listing 25.2: LPBQ INT4 weights with 16-bit activations for a decoder model.
+"""Chapter 24, Listing 24.2: LPBQ INT4 weights with 16-bit activations for a decoder model.
 
 `quantize_decoder` is the listing: a QuantSim with the `htp_v81` configuration and 16-bit
 activations, `set_grouped_blockwise_quantization_for_weights` (INT4, block 64, decompressed
 bit width 8), Sequential MSE, activation calibration and a 1.0.0 encodings export. The full
 file adds:
 - the LM head and the embedding left out of the INT4 call, so they keep the QuantSim's 8-bit
-  per-channel weights (Chapter 24's budget);
+  per-channel weights (Chapter 23's budget);
 - printing the per-block integer scales of one layer from the exported encodings;
 - a NumPy reference of LPBQ (`lpbq_quantize`) that shows the INT4 -> INT8 expansion is exact
   and places LPBQ's error between per-channel INT4 and free group-wise INT4;
@@ -87,7 +87,7 @@ def llm_budget():
     layers, kv_heads, head_dim = 32, 8, 128               # Llama-style 8B
     kv_bytes_per_token = 2 * layers * kv_heads * head_dim * 1     # K and V, INT8
     kv_4k_mib = kv_bytes_per_token * 4096 / MIB
-    decode_ms = 4.12e9 / 60e9 * 1e3                        # Chapter 24 weight bytes / bandwidth
+    decode_ms = 4.12e9 / 60e9 * 1e3                        # Chapter 23 weight bytes / bandwidth
     # Prefill projection: X [128, 4096] x 16 bit, W [4096, 4096] x 4 bit, 256 columns per tile.
     x_bytes = 128 * 4096 * 2
     w_bytes = 4096 * 4096 // 2
@@ -135,7 +135,7 @@ def self_test():
 
 def quantize_decoder(llm, dummy_inputs, calib_loader, run_calibration, out_dir="export",
                      keep_int8=("lm_head", "embed")):
-    """Listing 25.2, with the LM head and embedding excluded from the INT4 call."""
+    """Listing 24.2, with the LM head and embedding excluded from the INT4 call."""
     import torch
     from aimet_torch import QuantizationSimModel
     from aimet_torch.common.defs import QuantScheme

@@ -40,13 +40,12 @@
 - [Weight-Only and Group-Wise Quantization](ch20_weight_only_and_groupwise.md)
 - [GPTQ, AWQ, and Output-Aware Weight Rounding](ch21_gptq_awq.md)
 - [KV-Cache Quantization](ch22_kv_cache_quantization.md)
-- [Mixture-of-Experts, Vision, and Diffusion Models](ch23_moe_vision_diffusion.md)
-- [Choosing a Quantization Strategy](ch24_choosing_a_strategy.md)
+- [Choosing a Quantization Strategy](ch23_choosing_a_strategy.md)
 
 # Part V — Vendor Deployment Stacks
 
-- [Qualcomm Quantization and Deployment](ch25_qualcomm_deployment.md)
-- [NVIDIA Quantization and Deployment](ch26_nvidia_deployment.md)
+- [Qualcomm Quantization and Deployment](ch24_qualcomm_deployment.md)
+- [NVIDIA Quantization and Deployment](ch25_nvidia_deployment.md)
 
 ---
 

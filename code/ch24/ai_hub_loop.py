@@ -1,4 +1,4 @@
-"""Chapter 25, Listing 25.3: the Qualcomm AI Hub loop.
+"""Chapter 24, Listing 24.3: the Qualcomm AI Hub loop.
 
 `hub_loop` is the listing: `torch.export` -> compile job to ONNX -> quantize job (INT8
 weights, INT8 activations) -> compile job to a QNN DLC with quantized I/O -> profiled
@@ -66,7 +66,7 @@ def self_test():
 
 
 def hub_loop(model, calib_samples, device_name="Samsung Galaxy S25 (Family)"):
-    """Listing 25.3. `model` is an nn.Module; calib_samples a list of float32 arrays."""
+    """Listing 24.3. `model` is an nn.Module; calib_samples a list of float32 arrays."""
     import torch
     import qai_hub as hub
 

@@ -1,4 +1,4 @@
-"""Chapter 25, Listing 25.4: per-output SQNR between QuantSim and on-device outputs.
+"""Chapter 24, Listing 24.4: per-output SQNR between QuantSim and on-device outputs.
 
 `compare` is the listing: for every `Result_<i>` directory that `qnn-net-run` wrote, it reads
 each named output tensor (float32 `.raw`) from the device run and from the same layout written
@@ -6,7 +6,7 @@ for the QuantSim run, and flags outputs below an SQNR floor. The full file adds:
 - `write_results`, which writes QuantSim (or any) outputs in the qnn-net-run layout;
 - cosine similarity next to SQNR, and a returned list of results;
 - a command-line interface;
-- the worked input-preprocessing mismatch of Section 'Symptoms and Patterns' (Table 25.4).
+- the worked input-preprocessing mismatch of Section 'Symptoms and Patterns' (Table 24.4).
 
 Runs anywhere with NumPy; the demo builds both directories in a temporary folder.
 """

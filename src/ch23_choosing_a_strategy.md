@@ -1,4 +1,4 @@
-# Chapter 24: Choosing a Quantization Strategy
+# Chapter 23: Choosing a Quantization Strategy
 
 Chapter 22 completed the inventory of tensors in a large language model: the weights (Chapters 20 and 21), the activations that enter the linear layers (Chapters 17 to 19), and the key–value cache, whose size grows with every token served. Parts III and IV together supply more than a dozen techniques, each with its own cost, accuracy profile and hardware requirement. A deployment uses a few of them at once, and the combination that works on a data-centre GPU usually fails on a phone, and the reverse.
 
@@ -74,7 +74,7 @@ The table encodes three facts from earlier chapters. NPUs run static integer gra
 
 Express the budget against the float baseline and in the metric the application cares about. Benchmarks such as MLPerf Inference set targets of 99% and 99.9% of the reference model's score, which correspond to a loose and a tight budget. For LLMs, a perplexity budget alone is insufficient (see "LLM-Specific Diagnosis" later in this chapter); state the budget on task suites as well.
 
-Within a fixed format, escalate through the production methods in order of cost and stop at the first that meets the budget. Figure 24.1 shows the order; each rung is a separate decision, made only after the diagnosis of Chapter 16 has named what the previous rung left behind.
+Within a fixed format, escalate through the production methods in order of cost and stop at the first that meets the budget. Figure 23.1 shows the order; each rung is a separate decision, made only after the diagnosis of Chapter 16 has named what the previous rung left behind.
 
 ```text
  cost      rung                                              fixes, by pattern name
@@ -89,7 +89,7 @@ Within a fixed format, escalate through the production methods in order of cost 
   high  8  change format: more bits, or a different scheme
 ```
 
-*Figure 24.1 — Escalation ladder within a chosen format. Each rung is tried only when diagnosis shows the previous rung left a pattern it addresses.*
+*Figure 23.1 — Escalation ladder within a chosen format. Each rung is tried only when diagnosis shows the previous rung left a pattern it addresses.*
 
 The ladder is ordered by cost. The rungs are independent, so skip any rung whose pattern the diagnosis did not find. A tight budget on a static-only NPU often reaches rung 7, because the inexpensive dynamic and floating-point remedies are unavailable there; a loose budget on an FP8 GPU often stops at rung 1 with FP8 W8A8.
 
@@ -128,7 +128,7 @@ The diagnostic order of Chapter 16 applies to LLMs unchanged in structure. Three
 
 Perplexity is cheap and sensitive, and it averages. Chapter 17 noted that a move from 5.47 to 5.60 raises the mean negative log-likelihood by about 0.02 nats. The same 0.02-nat increase, which takes a perplexity of 5.47 to 5.58, can come from every token losing 0.02 nats, which is harmless, or from 2% of tokens losing a full nat each. A token predicted with probability 0.9 that loses one nat drops to 0.33, and if that token is a digit in an arithmetic answer or a closing bracket in code, the task fails. **Perplexity–task divergence**, perplexity within budget while task accuracy is not, is therefore the most common LLM-specific surprise. Measure in a ladder of increasing cost: next-token KL divergence and top-1 agreement against the float model on fixed prompts, then perplexity, then perplexity by position bucket, then task suites (for example MMLU, GSM8K, a code benchmark and a long-context suite), and finally free-running generation compared with the float model's output.
 
-Listing 24.1 computes the first rung of that ladder. It runs both models on the same token batches, computes the KL divergence of the quantized next-token distribution from the float one at every position, and reports it with top-1 agreement per position bucket, so the same function serves short-prompt screening and long-context evaluation.
+Listing 23.1 computes the first rung of that ladder. It runs both models on the same token batches, computes the KL divergence of the quantized next-token distribution from the float one at every position, and reports it with top-1 agreement per position bucket, so the same function serves short-prompt screening and long-context evaluation.
 
 ```python
 import torch
@@ -151,7 +151,7 @@ def logit_agreement(ref_model, q_model, batches, bucket=4096):
     return {b: (k / n, a / n) for b, (k, a, n) in sorted(stats.items())}
 ```
 
-*Listing 24.1 — Next-token KL divergence and top-1 agreement between a float and a quantized LLM, bucketed by position. Full code: `code/ch24/logit_agreement.py`.*
+*Listing 23.1 — Next-token KL divergence and top-1 agreement between a float and a quantized LLM, bucketed by position. Full code: `code/ch23/logit_agreement.py`.*
 
 KL divergence catches damage that perplexity averages away, because it compares whole distributions at every position, including positions where the correct token was already unlikely. Run it on prompts from each target domain separately: a quantized model with low KL on prose and high KL on code has a domain problem, which the next subsection names.
 
@@ -203,7 +203,7 @@ The target is an H100-class GPU with 80 GB of memory, 3.35 TB/s, and FP8 tensor 
 
 The KV format decides the decode step and the weight format decides prefill. W4A16 with an FP8 cache wins decode by 10% and leaves prefill at the BF16 rate; FP8 W8A8 with an FP8 cache halves prefill. With 2,048-token prompts and a batch that runs every step at 16 sequences, prefill is a large share of the work, so **FP8 W8A8 with an FP8 KV cache** is the starting scheme. A single-user deployment of the same model would choose W4A16 (AWQ) with an FP8 cache, because its time is almost all decode.
 
-**Accuracy.** Calibrate the activation scales and the per-layer `k_scale` and `v_scale` on a few hundred prompts from the serving domain, including long ones. Keep the LM head and the embedding in BF16, as common FP8 recipes do; that adds about 1.05 GB of footprint and 0.5 GB per decode step. Validate with Listing 24.1, perplexity, task suites and position-bucketed retrieval. If KL concentrates in specific layers, switch their activations to per-token dynamic scales, then keep their down_proj in BF16 (rungs 3 and 6 of Figure 24.1).
+**Accuracy.** Calibrate the activation scales and the per-layer `k_scale` and `v_scale` on a few hundred prompts from the serving domain, including long ones. Keep the LM head and the embedding in BF16, as common FP8 recipes do; that adds about 1.05 GB of footprint and 0.5 GB per decode step. Validate with Listing 23.1, perplexity, task suites and position-bucketed retrieval. If KL concentrates in specific layers, switch their activations to per-token dynamic scales, then keep their down_proj in BF16 (rungs 3 and 6 of Figure 23.1).
 
 **Variants.** On an Ampere GPU without FP8, the same workload uses W8A8 INT8 with SmoothQuant at per-layer \\(\alpha\\) for prefill throughput (in vLLM; TensorRT-LLM serves W4A16 with an FP8 cache on Ampere), or W4A16 for low concurrency, and stores the cache in FP8 with conversion inside the attention kernel, since neither TensorRT-LLM nor vLLM offers an INT8 KV cache. On Blackwell, NVFP4 weights and activations double the prefill rate again; adopt them only after the same validation shows the 4-bit activations within budget.
 
@@ -227,7 +227,7 @@ A quantization strategy answers three questions in order: what limits the worklo
 
 The second question removes options before accuracy enters: NPUs run static integer graphs, CPUs are bandwidth-bound for LLMs and use weight-only formats, and GPUs split by generation into INT8, FP8 and FP4 envelopes. Within the remaining options, the escalation ladder runs from plain PTQ through observers, granularity, equivalence transforms, output-aware rounding and mixed precision to QAT, and each rung is justified by a pattern the diagnosis found. The technique-by-pattern matrix records which rung addresses which pattern and which runtime patterns it risks.
 
-For LLMs the diagnostic order of Chapter 16 keeps its structure and adds next-token KL, position buckets, task suites and three localisation cuts: by tensor role, by projection type and by position. The LLM symptoms map onto the same canonical names, with Resolution Collapse reached by four different routes and Calibration Drift by two. The running example showed the result: FP8 weights, activations and cache on a data-centre GPU, and INT4 weights with INT16 activations and an INT8 cache on a phone. Part V follows these choices into the vendor toolchains that implement them, starting with Chapter 25 on Qualcomm's stack for Snapdragon NPUs and continuing with Chapter 26 on NVIDIA's TensorRT, TensorRT-LLM and Model Optimizer.
+For LLMs the diagnostic order of Chapter 16 keeps its structure and adds next-token KL, position buckets, task suites and three localisation cuts: by tensor role, by projection type and by position. The LLM symptoms map onto the same canonical names, with Resolution Collapse reached by four different routes and Calibration Drift by two. The running example showed the result: FP8 weights, activations and cache on a data-centre GPU, and INT4 weights with INT16 activations and an INT8 cache on a phone. Part V follows these choices into the vendor toolchains that implement them, starting with Chapter 24 on Qualcomm's stack for Snapdragon NPUs and continuing with Chapter 25 on NVIDIA's TensorRT, TensorRT-LLM and Model Optimizer.
 
 ## Further Reading
 

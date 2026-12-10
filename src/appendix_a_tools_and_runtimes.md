@@ -53,13 +53,13 @@ The target device narrows the runtime choice more than any other factor. The mat
 | NVIDIA GPU, CNN and encoder models | FP16/BF16 with `torch.compile` | TensorRT INT8 or FP8 engines from ONNX QDQ or ModelOpt | Model Optimizer (ModelOpt), ONNX QDQ export |
 | NVIDIA GPU, LLM serving | FP16/BF16 in vLLM, SGLang or TensorRT-LLM | FP8 W8A8 (Ada, Hopper, Blackwell), NVFP4 (Blackwell), INT4 W4A16 (Marlin-class kernels), FP8 KV cache | ModelOpt, llm-compressor, GPTQModel; existing AutoAWQ checkpoints |
 | AMD Instinct GPU | FP16/BF16 in vLLM or SGLang on ROCm | FP8 (E4M3FNUZ on MI300-class; OCP E4M3FN/E5M2 plus MXFP8, MXFP6 and MXFP4 on MI350-class; Chapter 19), INT4 weight-only | AMD Quark, llm-compressor |
-| Qualcomm Snapdragon NPU (Hexagon HTP) | QNN FP16 on recent HTP generations | QNN/QAIRT via the ExecuTorch QNN backend or LiteRT's Qualcomm AI Engine Direct (QNN) accelerator; INT8/INT16 activations, INT4/INT8 weights | AIMET, Qualcomm AI Hub (Chapter 25) |
+| Qualcomm Snapdragon NPU (Hexagon HTP) | QNN FP16 on recent HTP generations | QNN/QAIRT via the ExecuTorch QNN backend or LiteRT's Qualcomm AI Engine Direct (QNN) accelerator; INT8/INT16 activations, INT4/INT8 weights | AIMET, Qualcomm AI Hub (Chapter 24) |
 | Other Android NPUs and GPUs | LiteRT GPU delegate | LiteRT with vendor NPU accelerators; NNAPI is deprecated as of Android 15 | LiteRT converter |
 | Apple Neural Engine and GPU | Core ML; MLX for LLMs | Core ML (INT8/INT4 linear and block-wise weights, palettization); ExecuTorch Core ML and MPS backends; MLX and llama.cpp (Metal) for LLMs | coremltools, MLX |
 | Intel GPU and NPU | OpenVINO | OpenVINO INT8 and INT4 weight compression | NNCF |
 | Browser | ONNX Runtime Web; WebLLM (MLC) | WebGPU kernels with INT4 group-wise weights | MLC-LLM, ONNX Runtime quantizer |
 
-Two entries replace older advice. Android deprecated NNAPI in Android 15, so on-device Android deployments go through LiteRT (formerly TensorFlow Lite) or ExecuTorch with a vendor backend. For Qualcomm NPUs, LiteRT offers a Qualcomm AI Engine Direct (QNN) accelerator, compiled ahead of time or on the device, alongside the older QNN delegate. On x86 CPUs, the PyTorch 2 export path (PT2E) with X86InductorQuantizer replaces the eager-mode and FX flows of `torch.ao.quantization`, which PyTorch is deprecating. The PT2E entry points (`prepare_pt2e`, `convert_pt2e`) and X86InductorQuantizer now live in torchao, and backend-specific quantizers such as XNNPACKQuantizer ship with ExecuTorch. Chapters 25 and 26 cover the Qualcomm and NVIDIA stacks in depth.
+Two entries replace older advice. Android deprecated NNAPI in Android 15, so on-device Android deployments go through LiteRT (formerly TensorFlow Lite) or ExecuTorch with a vendor backend. For Qualcomm NPUs, LiteRT offers a Qualcomm AI Engine Direct (QNN) accelerator, compiled ahead of time or on the device, alongside the older QNN delegate. On x86 CPUs, the PyTorch 2 export path (PT2E) with X86InductorQuantizer replaces the eager-mode and FX flows of `torch.ao.quantization`, which PyTorch is deprecating. The PT2E entry points (`prepare_pt2e`, `convert_pt2e`) and X86InductorQuantizer now live in torchao, and backend-specific quantizers such as XNNPACKQuantizer ship with ExecuTorch. Chapters 24 and 25 cover the Qualcomm and NVIDIA stacks in depth.
 
 ## Workload Matrix
 
@@ -95,7 +95,7 @@ These tools take a floating-point model and calibration data and emit a quantize
 
 **bitsandbytes.** Provides LLM.int8() (Chapter 17), NF4 and FP4 weight storage with double quantization (Chapter 20), and 8-bit optimizers. Its main role is memory-constrained fine-tuning with QLoRA; dedicated serving runtimes reach higher inference throughput.
 
-**AIMET and vendor converters.** Qualcomm's AIMET implements PTQ techniques (cross-layer equalization, bias correction, AdaRound) and QAT for models headed to the Hexagon NPU (Chapter 25). coremltools, the LiteRT converter and AMD Quark play the corresponding role for their platforms.
+**AIMET and vendor converters.** Qualcomm's AIMET implements PTQ techniques (cross-layer equalization, bias correction, AdaRound) and QAT for models headed to the Hexagon NPU (Chapter 24). coremltools, the LiteRT converter and AMD Quark play the corresponding role for their platforms.
 
 ## Runtimes That Execute Quantized Models
 
@@ -125,9 +125,9 @@ The steps below connect a workload to a measured deployment, with the chapter th
 
 1. **Classify the bottleneck.** Measure whether the target workload is limited by weight bandwidth, KV bandwidth, compute or capacity (Chapter 1).
 2. **Check the hardware envelope.** List the data types, granularities and fused operators the target runtime accelerates (Chapter 11), using the device matrix above.
-3. **Pick the scheme.** Choose the weight, activation and KV formats that relieve the bottleneck within the envelope (Chapter 24).
+3. **Pick the scheme.** Choose the weight, activation and KV formats that relieve the bottleneck within the envelope (Chapter 23).
 4. **Produce the model.** Run PTQ or an LLM-specific algorithm with representative calibration data (Chapters 12–13, 18, 21), and move to QAT if PTQ falls short (Chapter 14).
 5. **Diagnose deviations.** Follow the diagnostic order of Chapter 16, using per-layer error diffing and the canonical failure names.
 6. **Profile the deployed artifact.** On the target device, measure accuracy, latency, throughput and memory, and check for Silent Fallback, Fusion Loss and Dequantization Overhead (Chapters 16 and 20).
 
-Algorithm, format and runtime are separate decisions. The device restricts the runtime, the runtime restricts the formats it can load, and accuracy measurements choose among the algorithms that produce those formats. For the full toolchains of the two largest vendor ecosystems, continue to Chapter 25 (Qualcomm) and Chapter 26 (NVIDIA).
+Algorithm, format and runtime are separate decisions. The device restricts the runtime, the runtime restricts the formats it can load, and accuracy measurements choose among the algorithms that produce those formats. For the full toolchains of the two largest vendor ecosystems, continue to Chapter 24 (Qualcomm) and Chapter 25 (NVIDIA).

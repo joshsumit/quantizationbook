@@ -1,4 +1,4 @@
-"""Chapter 26, Listing 26.3: build a strongly typed TensorRT engine from a Q/DQ ONNX graph.
+"""Chapter 25, Listing 25.3: build a strongly typed TensorRT engine from a Q/DQ ONNX graph.
 
 `build_engine` is the listing: the STRONGLY_TYPED network flag on TensorRT 10.x (the major
 version parsed as an integer), the default on 11.x; one optimization profile; a 4 GiB
@@ -7,7 +7,7 @@ calibrator or per-layer override appears: the ONNX graph fixes the numerics. The
 - every parser error, not only the first;
 - several optimization profiles (`--profile` repeated);
 - optional sparse weights (`BuilderFlag.SPARSE_WEIGHTS`, for 2:4-pruned weights) and the
-  hardware/version compatibility options of Table 26.7;
+  hardware/version compatibility options of Table 25.7;
 - checks that run without TensorRT: version parsing, the network-creation flags and the
   min <= opt <= max rule of each profile.
 
@@ -57,7 +57,7 @@ def self_test():
 def build_engine(onnx_path, plan_path, cache_path, name="input",
                  shapes=((1, 3, 224, 224), (16, 3, 224, 224), (64, 3, 224, 224)),
                  extra_profiles=(), sparse=False, hw_compat=None, version_compatible=False):
-    """Listing 26.3, plus the options of the full file (all off by default)."""
+    """Listing 25.3, plus the options of the full file (all off by default)."""
     import tensorrt as trt
     logger = trt.Logger(trt.Logger.WARNING)
     builder = trt.Builder(logger)

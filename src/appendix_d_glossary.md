@@ -24,7 +24,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Affine mapping (affine quantization)**: The quantization rule defined by a scale \\(S\\) and a zero-point \\(Z\\): \\(q = \mathrm{clamp}(\mathrm{round}(r/S) + Z, q_{\min}, q_{\max})\\) and \\(\hat r = S(q - Z)\\). It is called affine because \\(\hat r\\) is a linear function of \\(q\\) plus a constant offset. (Chapter 4)
 
-**AIMET**: AI Model Efficiency Toolkit, Qualcomm's open-source quantization library for PyTorch and ONNX models. It simulates the NPU's quantization with a QuantSim, applies PTQ and QAT techniques, and exports the model with an encodings file that the QAIRT converters consume. (Chapter 25)
+**AIMET**: AI Model Efficiency Toolkit, Qualcomm's open-source quantization library for PyTorch and ONNX models. It simulates the NPU's quantization with a QuantSim, applies PTQ and QAT techniques, and exports the model with an encodings file that the QAIRT converters consume. (Chapter 24)
 
 **Algorithm, format and runtime**: The three separate choices of a quantized deployment: the method that chooses codes and scales (RTN, GPTQ, AWQ), the on-disk layout of codes and metadata (safetensors variants, GGUF, ONNX QDQ), and the engine that executes the model. (Appendix A)
 
@@ -42,9 +42,9 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Attention sink**: A token, usually the first of the sequence, on which many attention heads place a large fraction of their probability mass regardless of its content. Sink tokens are linked to massive activations and are often kept in FP16 in a quantized KV cache. (Chapter 17; KV treatment in Chapter 22)
 
-**AutoCast**: A ModelOpt tool (`python -m modelopt.onnx.autocast`) that converts an FP32 ONNX graph to FP16 or BF16 and keeps numerically sensitive nodes in FP32 by rule. TensorRT 11 needs this step for any FP16 model, because it no longer lowers precision by itself. (Chapter 26)
+**AutoCast**: A ModelOpt tool (`python -m modelopt.onnx.autocast`) that converts an FP32 ONNX graph to FP16 or BF16 and keeps numerically sensitive nodes in FP32 by rule. TensorRT 11 needs this step for any FP16 model, because it no longer lowers precision by itself. (Chapter 25)
 
-**AutoQuantize**: A ModelOpt search that chooses per-layer formats under an effective-bits budget, an automated form of sensitivity-driven mixed precision. (Chapter 26)
+**AutoQuantize**: A ModelOpt search that chooses per-layer formats under an effective-bits budget, an automated form of sensitivity-driven mixed precision. (Chapter 25)
 
 **Autoregressive decoding**: Generation that produces one token, appends it to the input and runs the model again. It creates the prefill and decode phases. (Chapter 17)
 
@@ -84,7 +84,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Calibration**: The process that runs representative inputs through a model, records activation statistics at every quantization boundary, and converts those statistics into frozen \\((S, Z)\\) pairs. (Chapter 12; named in Chapter 3)
 
-**Calibration cache**: A small text file of per-tensor scales keyed by tensor name, written by a TensorRT 10.x implicit-quantization calibrator and read by later builds (trtexec `--calib`) to skip calibration. It is valid only for the graph and preprocessing that produced it; a stale cache loads silently. (Chapter 26)
+**Calibration cache**: A small text file of per-tensor scales keyed by tensor name, written by a TensorRT 10.x implicit-quantization calibrator and read by later builds (trtexec `--calib`) to skip calibration. It is valid only for the graph and preprocessing that produced it; a stale cache loads silently. (Chapter 25)
 
 **Calibration dataset**: The representative unlabelled inputs used for calibration. Representativeness of the deployment data matters more than size. (Chapter 12)
 
@@ -120,7 +120,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Concentrated Sensitivity**: The failure pattern in which a few layers cause most of the quantization loss. Its signature is a sensitivity sweep with a few large outliers. (Chapter 16)
 
-**Context binary**: A quantized DLC compiled on the host for one Hexagon architecture, with the operator lowering, tiling, VTCM allocation and weights serialized, so the device loads it without recompiling. It is tied to its architecture and, in practice, to the QAIRT version that produced it. (Chapter 25)
+**Context binary**: A quantized DLC compiled on the host for one Hexagon architecture, with the operator lowering, tiling, VTCM allocation and weights serialized, so the device loads it without recompiling. It is tied to its architecture and, in practice, to the QAIRT version that produced it. (Chapter 24)
 
 **Correction terms**: The three terms of the four-term expansion that involve zero-points. The weight-only and constant terms fold into the bias, and the activation-sum term costs one row sum per input row. (Chapter 7)
 
@@ -152,7 +152,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Distribution Mismatch**: The failure pattern in which the grid spends its levels where the data is sparse, leaving large blocks of codes unused although no single outlier exists. (Chapter 16)
 
-**DLC**: Deep Learning Container, the serialized graph format shared by QNN and SNPE. The QAIRT converters write a float DLC, and the quantizer turns it into a quantized one. (Chapter 25)
+**DLC**: Deep Learning Container, the serialized graph format shared by QNN and SNPE. The QAIRT converters write a float DLC, and the quantizer turns it into a quantized one. (Chapter 24)
 
 **Dot product**: A chain of \\(K\\) multiply-accumulates that starts from zero or from a bias. Each output element of a linear layer is one dot product. (Chapter 7)
 
@@ -176,13 +176,13 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **E8M0**: An 8-bit scale format with 8 exponent bits, no sign and no mantissa. It encodes powers of two from \\(2^{-127}\\) to \\(2^{127}\\), so applying it is an exponent addition. MX formats use it as the shared block scale. (Chapter 19)
 
-**Encodings file**: The file AIMET exports next to the model graph, recording the data type, bit width, symmetry, scale and offset of every quantized tensor: the quantization contract in serialized form. The 1.0.0 schema, which block-wise and LPBQ encodings require, stores lists of activation and parameter encodings with an encoding type per entry. (Chapter 25)
+**Encodings file**: The file AIMET exports next to the model graph, recording the data type, bit width, symmetry, scale and offset of every quantized tensor: the quantization contract in serialized form. The 1.0.0 schema, which block-wise and LPBQ encodings require, stores lists of activation and parameter encodings with an encoding type per entry. (Chapter 24)
 
 **Endpoint-aligned grid**: A uniform grid whose first point sits at \\(r_{\min}\\) and last point at \\(r_{\max}\\), giving step size \\((r_{\max} - r_{\min})/(L - 1)\\). (Chapter 3)
 
 **Endpoint shift**: The displacement of the reconstructed grid relative to the requested range, caused by rounding the zero-point to an integer. It is at most half a step. (Chapter 4)
 
-**Engine (TensorRT)**: The serialized output of the TensorRT builder, also called a plan (`.plan` or `.engine`), holding the selected kernels, the weights in their final precision and the memory plan. It runs only on the GPU architecture and TensorRT version that built it unless compatibility options are set. (Chapter 26)
+**Engine (TensorRT)**: The serialized output of the TensorRT builder, also called a plan (`.plan` or `.engine`), holding the selected kernels, the weights in their final precision and the memory plan. It runs only on the GPU architecture and TensorRT version that built it unless compatibility options are set. (Chapter 25)
 
 **Entropy observer (KL calibration)**: An observer, the calibrator TensorRT recommended for its implicit INT8 workflow (TensorRT 10.1 deprecated the calibrator classes and TensorRT 11.0 removed them), that chooses the clipping threshold minimizing the Kullback–Leibler divergence between the histogram of absolute values and its quantized version. (Chapter 12)
 
@@ -196,7 +196,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **EXL3**: The ExLlamaV3 checkpoint format, the successor of EXL2, which adapts the QTIP trellis-coded quantizer. (Appendix A)
 
-**Explicit quantization**: The TensorRT quantization mode in which the ONNX graph carries Q/DQ nodes with their scales and TensorRT executes exactly the boundaries they define. It is the only mode TensorRT 11 supports. Compare implicit quantization. (Chapter 26)
+**Explicit quantization**: The TensorRT quantization mode in which the ONNX graph carries Q/DQ nodes with their scales and TensorRT executes exactly the boundaries they define. It is the only mode TensorRT 11 supports. Compare implicit quantization. (Chapter 25)
 
 **Exponent**: The floating-point field that stores the power of two, offset by the exponent bias. (Chapter 2)
 
@@ -242,7 +242,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 ## G
 
-**Genie**: The QAIRT runtime for generative models. It runs the prefill and decode graphs, manages the KV cache and sampling, and exposes a C API and the `genie-t2t-run` command-line tool. (Chapter 25)
+**Genie**: The QAIRT runtime for generative models. It runs the prefill and decode graphs, manages the KV cache and sampling, and exposes a C API and the `genie-t2t-run` command-line tool. (Chapter 24)
 
 **g_idx**: The per-input-column group index that a GPTQ checkpoint stores when act-order permutes the columns, so the kernel can find each column's group scale. (Chapter 21)
 
@@ -284,25 +284,25 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Hessian**: The matrix of second derivatives of a loss. The book uses two of them. The task-loss Hessian, taken with respect to one layer's weights, measures sensitivity for HAWQ (Chapter 15). The layer-wise reconstruction Hessian \\(H = 2X^\top X\\), the second-derivative matrix of the layer-wise reconstruction objective, drives GPTQ (Chapter 21); it depends only on the layer's calibration inputs. (Chapters 15 and 21)
 
-**HMX**: Hexagon Matrix eXtensions, the matrix unit of the Hexagon NPU, which executes the tensor core of convolutions and matrix multiplications with wide integer accumulation. (Chapter 25)
+**HMX**: Hexagon Matrix eXtensions, the matrix unit of the Hexagon NPU, which executes the tensor core of convolutions and matrix multiplications with wide integer accumulation. (Chapter 24)
 
 **HQQ**: Half-quadratic quantization, a calibration-free method that keeps each group's scale fixed and optimizes its zero-point to minimize an outlier-tolerant \\(\ell_p\\) norm (\\(p < 1\\)) of the weight error, solved by half-quadratic splitting with closed-form sub-problems. (Chapter 21)
 
-**HTP**: Hexagon Tensor Processor, QAIRT's name for the backend that drives the Hexagon NPU's scalar, HVX and HMX units; the documentation uses it for the NPU as a whole. (Chapter 25)
+**HTP**: Hexagon Tensor Processor, QAIRT's name for the backend that drives the Hexagon NPU's scalar, HVX and HMX units; the documentation uses it for the NPU as a whole. (Chapter 24)
 
 **Hutchinson trace estimator**: A randomized estimate of the Hessian trace from Hessian-vector products, used by HAWQ-V2 to score layer sensitivity. (Chapter 15)
 
-**HVX**: Hexagon Vector eXtensions, the 1024-bit (128-byte) SIMD units of the Hexagon NPU. Elementwise operators, reductions, softmax, normalization and lookup-table activations run on them. (Chapter 25)
+**HVX**: Hexagon Vector eXtensions, the 1024-bit (128-byte) SIMD units of the Hexagon NPU. Elementwise operators, reductions, softmax, normalization and lookup-table activations run on them. (Chapter 24)
 
 ## I
 
 **Implicit leading 1**: The leading 1 of a normalized binary floating-point number, which IEEE 754 does not store. It gives FP32 24 bits of precision from 23 stored mantissa bits. (Chapter 2)
 
-**Implicit quantization**: The TensorRT quantization mode in which a builder flag enabled INT8, a calibrator class chose per-tensor scales, and the builder decided layer by layer between INT8 and FP16 kernels. TensorRT 10.1 deprecated it and TensorRT 11.0 removed it. Compare explicit quantization. (Chapter 26)
+**Implicit quantization**: The TensorRT quantization mode in which a builder flag enabled INT8, a calibrator class chose per-tensor scales, and the builder decided layer by layer between INT8 and FP16 kernels. TensorRT 10.1 deprecated it and TensorRT 11.0 removed it. Compare explicit quantization. (Chapter 25)
 
-**In-flight batching**: The TensorRT-LLM scheduling method that admits new requests and retires finished ones at every decode step, mixing prefill chunks and decode tokens in one batch. (Chapter 26)
+**In-flight batching**: The TensorRT-LLM scheduling method that admits new requests and retires finished ones at every decode step, mixing prefill chunks and decode tokens in one batch. (Chapter 25)
 
-**INT16 activations**: 16-bit integer activations with INT8 weights, for tensors that need more resolution than 8 bits. The encoding depends on the runtime: TFLite's 16×8 mode uses symmetric INT16 with zero-point 0, while Qualcomm's toolchain, which calls the combination A16W8 or W8A16, defaults to asymmetric UINT16 with an offset. (Chapters 9, 25)
+**INT16 activations**: 16-bit integer activations with INT8 weights, for tensors that need more resolution than 8 bits. The encoding depends on the runtime: TFLite's 16×8 mode uses symmetric INT16 with zero-point 0, while Qualcomm's toolchain, which calls the combination A16W8 or W8A16, defaults to asymmetric UINT16 with an offset. (Chapters 9, 24)
 
 **INT32 bias**: A bias quantized at the accumulator scale \\(S_x S_w\\), which needs 32 bits because that scale is small. (Chapter 7)
 
@@ -334,7 +334,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Learned Step Size Quantization (LSQ)**: A QAT method that makes the step size \\(S\\) a trained parameter, with a gradient derived through the STE that includes a term from clamped values. (Chapter 14)
 
-**LLM API**: The current TensorRT-LLM interface: a Python `LLM` object, the OpenAI-compatible `trtllm-serve` server and the `trtllm-bench` benchmark, which load a Hugging Face model directory, quantized or not, with no conversion or build step. (Chapter 26)
+**LLM API**: The current TensorRT-LLM interface: a Python `LLM` object, the OpenAI-compatible `trtllm-serve` server and the `trtllm-bench` benchmark, which load a Hugging Face model directory, quantized or not, with no conversion or build step. (Chapter 25)
 
 **LLM.int8()**: A method that splits each linear layer at runtime into an FP16 product over input channels with any value above a threshold (6.0 by default) and an INT8 product over the rest. (Chapter 17)
 
@@ -344,7 +344,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Lowering**: The staged compilation that replaces graph operators with lower-level operators closer to the target's instructions. With quantization, each stage must preserve the numerical contract of every tensor. (Chapter 8)
 
-**LPBQ**: Low-power blockwise quantization, Qualcomm's implementation of block-wise INT4 weights, which stores a small integer factor per block and expands it onto a per-channel scale grid so that existing per-channel kernels run it. (Chapters 24, 25)
+**LPBQ**: Low-power blockwise quantization, Qualcomm's implementation of block-wise INT4 weights, which stores a small integer factor per block and expands it onto a per-channel scale grid so that existing per-channel kernels run it. (Chapters 23, 24)
 
 **LSQ**: see Learned Step Size Quantization.
 
@@ -384,9 +384,9 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **MLIR quant dialect**: The MLIR dialect that records a tensor's quantization domain in its type: storage type, expressed float type, scale, zero-point and, for per-axis types, the quantized dimension. (Chapter 8)
 
-**ModelOpt**: NVIDIA Model Optimizer (package `nvidia-modelopt`, formerly TensorRT Model Optimizer), the producer of quantized models on the NVIDIA stack. It inserts and calibrates quantizers in PyTorch or ONNX models, applies SmoothQuant, AWQ and QAT, and exports a Q/DQ ONNX graph or a unified Hugging Face checkpoint. (Chapter 26)
+**ModelOpt**: NVIDIA Model Optimizer (package `nvidia-modelopt`, formerly TensorRT Model Optimizer), the producer of quantized models on the NVIDIA stack. It inserts and calibrates quantizers in PyTorch or ONNX models, applies SmoothQuant, AWQ and QAT, and exports a Q/DQ ONNX graph or a unified Hugging Face checkpoint. (Chapter 25)
 
-**Model repository**: The directory Triton loads models from, with one subdirectory per model that holds a `config.pbtxt` configuration and numbered version subdirectories with the model files, such as `1/model.plan`. (Chapter 26)
+**Model repository**: The directory Triton loads models from, with one subdirectory per model that holds a `config.pbtxt` configuration and numbered version subdirectories with the model files, such as `1/model.plan`. (Chapter 25)
 
 **Moving-Average MinMax observer**: An observer that tracks an exponential moving average of each batch's minimum and maximum. QAT uses it. (Chapter 12)
 
@@ -434,19 +434,19 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **OCP**: The Open Compute Project, which publishes the 8-bit floating-point (E4M3, E5M2) and Microscaling specifications. (Chapter 19)
 
-**Offset (QNN)**: QNN's form of the zero-point, stored with the opposite sign: offset \\(= -Z\\) and \\(\hat r = S(q + \text{offset})\\). QNN writes symmetric 8-bit weights with offset \\(-2^{b-1} = -128\\); other exporters write 0 with signed codes. (Chapter 25)
+**Offset (QNN)**: QNN's form of the zero-point, stored with the opposite sign: offset \\(= -Z\\) and \\(\hat r = S(q + \text{offset})\\). QNN writes symmetric 8-bit weights with offset \\(-2^{b-1} = -128\\); other exporters write 0 with signed codes. (Chapter 24)
 
 **OmniQuant**: A method that learns weight clipping thresholds and SmoothQuant-style equivalent transforms by gradient descent, one transformer block at a time. (Chapter 21)
 
-**ONNX PTQ**: The ModelOpt entry point that quantizes an exported FP32 ONNX model with a file of calibration inputs and writes a Q/DQ graph, with no PyTorch code. It replaces the INT8 calibrators that TensorRT removed. Compare PyTorch PTQ. (Chapter 26)
+**ONNX PTQ**: The ModelOpt entry point that quantizes an exported FP32 ONNX model with a file of calibration inputs and writes a Q/DQ graph, with no PyTorch code. It replaces the INT8 calibrators that TensorRT removed. Compare PyTorch PTQ. (Chapter 25)
 
 **Operator fusion**: Replacing a chain of operators with one operator that computes the whole chain, keeping intermediates in registers or on-chip memory. It removes intermediate tensors and their boundaries. (Chapter 10)
 
-**Op package**: A QNN package that adds a native kernel for an operator the HTP backend does not implement: an XML definition, a C++ skeleton generated by `qnn-op-package-generator` and a kernel built for the target architecture. It must be registered at every stage that loads the graph. (Chapter 25)
+**Op package**: A QNN package that adds a native kernel for an operator the HTP backend does not implement: an XML definition, a C++ skeleton generated by `qnn-op-package-generator` and a kernel built for the target architecture. It must be registered at every stage that loads the graph. (Chapter 24)
 
 **Optimal Brain Surgeon (OBS)**: A pruning method that computes the optimal change to the remaining weights when one weight is forced to a given value under a quadratic loss. GPTQ applies it with "forced" meaning "rounded to the grid". (Chapter 21)
 
-**Optimization profile**: The range of input shapes (min, opt and max) that a TensorRT engine accepts, with kernels tuned for the opt shape. (Chapter 26)
+**Optimization profile**: The range of input shapes (min, opt and max) that a TensorRT engine accepts, with kernels tuned for the opt shape. (Chapter 25)
 
 **Orthogonal invariance**: The identity \\(XW^\top = (XR)(WR)^\top\\) for any orthogonal \\(R\\), which lets rotation methods transform activations and weights while leaving the layer output unchanged. (Chapter 18)
 
@@ -480,7 +480,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Perplexity**: The exponential of the mean negative log-likelihood of each actual next token on held-out text. Lower is better. (Chapter 17)
 
-**Pipeline parallelism**: Placing consecutive layers on different GPUs or nodes. It adds pipeline bubbles but crosses the slower links only once per stage. (Chapter 26)
+**Pipeline parallelism**: Placing consecutive layers on different GPUs or nodes. It adds pipeline bubbles but crosses the slower links only once per stage. (Chapter 25)
 
 **Post-training quantization (PTQ)**: The workflow that converts a trained floating-point model into an integer model without further training, using a few hundred unlabelled inputs for calibration. (Chapter 13)
 
@@ -494,29 +494,29 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **PTQ**: see Post-training quantization.
 
-**PyTorch PTQ**: The ModelOpt entry point that quantizes the model in PyTorch with `mtq.quantize` and exports the fake-quantized model to a Q/DQ ONNX graph; the path to take when the same model also goes through QAT. Compare ONNX PTQ. (Chapter 26)
+**PyTorch PTQ**: The ModelOpt entry point that quantizes the model in PyTorch with `mtq.quantize` and exports the fake-quantized model to a Q/DQ ONNX graph; the path to take when the same model also goes through QAT. Compare ONNX PTQ. (Chapter 25)
 
 ## Q
 
 **Q31**: A 32-bit integer read as a fraction with 31 bits after the binary point. The fixed-point multiplier \\(M\\) of requantization is a Q31 value in \\([2^{30}, 2^{31})\\). (Chapter 9)
 
-**QAIRT**: Qualcomm AI Runtime SDK, the umbrella SDK that bundles the QNN and SNPE engines with a shared set of converters, a quantizer, backends and tools. (Chapter 25)
+**QAIRT**: Qualcomm AI Runtime SDK, the umbrella SDK that bundles the QNN and SNPE engines with a shared set of converters, a quantizer, backends and tools. (Chapter 24)
 
 **QAT**: see Quantization-aware training.
 
 **QDQ form**: A graph form that keeps floating-point operators and surrounds them with `QuantizeLinear` and `DequantizeLinear` nodes. Its semantics are defined by the float reference, and backends fuse DQ → op → Q patterns into integer kernels. (Chapter 8)
 
-**Q/DQ fusion**: The TensorRT rewrite that absorbs the DQ nodes on the weights and activation inputs into a GEMM or convolution, which then reads INT8 codes, and the following Q node into its epilogue, which writes INT8 codes through requantization. (Chapter 26)
+**Q/DQ fusion**: The TensorRT rewrite that absorbs the DQ nodes on the weights and activation inputs into a GEMM or convolution, which then reads INT8 codes, and the following Q node into its epilogue, which writes INT8 codes through requantization. (Chapter 25)
 
-**Q/DQ propagation**: The TensorRT rewrite that moves DQ nodes later and Q nodes earlier through scale-preserving operators, so each DQ sits directly in front of a GEMM or convolution and each Q directly behind one. (Chapter 26)
+**Q/DQ propagation**: The TensorRT rewrite that moves DQ nodes later and Q nodes earlier through scale-preserving operators, so each DQ sits directly in front of a GEMM or convolution and each Q directly behind one. (Chapter 25)
 
-**QNN**: Qualcomm AI Engine Direct, the lower-level QAIRT engine. It exposes each accelerator as a backend library (`libQnnHtp.so` for the NPU) and compiles graphs into backend-specific context binaries. (Chapter 25)
+**QNN**: Qualcomm AI Engine Direct, the lower-level QAIRT engine. It exposes each accelerator as a backend library (`libQnnHtp.so` for the NPU) and compiles graphs into backend-specific context binaries. (Chapter 24)
 
 **QOperator form**: A graph form in which every quantized operator is a distinct integer operator, such as ONNX `QLinearMatMul`, whose inputs include the quantization parameters. (Chapter 8)
 
 **Qualcomm AI Engine Direct**: see QNN.
 
-**Qualcomm AI Hub**: A hosted service that compiles, quantizes, profiles and runs models on real devices in a device farm, and publishes pre-quantized models through the `qai-hub-models` package. (Chapter 25)
+**Qualcomm AI Hub**: A hosted service that compiles, quantizes, profiles and runs models on real devices in a device farm, and publishes pre-quantized models through the `qai-hub-models` package. (Chapter 24)
 
 **Quantization**: Replacing a value from a wide, finely spaced set with a code from a small, coarsely spaced set plus shared metadata that interprets the codes. Formally, the map \\(q = \mathrm{clamp}(\mathrm{round}(r/S) + Z, q_{\min}, q_{\max})\\). (Chapter 1 informally; Chapter 4)
 
@@ -538,7 +538,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Quantize-on-write**: Quantizing new keys and values in the kernel that writes them to the KV cache, after the K and V projections and RoPE. (Chapter 22)
 
-**QuantSim**: AIMET's QuantizationSimModel, a copy of the model with fake-quantization nodes at every boundary the target quantizes. A target configuration such as `htp_v75` makes its fusions and quantizer placement match the compiler's. (Chapter 25)
+**QuantSim**: AIMET's QuantizationSimModel, a copy of the model with fake-quantization nodes at every boundary the target quantizes. A target configuration such as `htp_v75` makes its fusions and quantizer placement match the compiler's. (Chapter 24)
 
 **QuaRot**: A rotation method that folds the norm gains into the following linear layers, rotates the residual stream offline with a randomized Hadamard matrix, and adds three online Hadamard transforms where a rotation cannot be folded: on the input of down_proj, across heads on the input of o_proj, and on queries and keys after RoPE so the KV cache stores rotated keys. (Chapter 18)
 
@@ -616,7 +616,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Sequential calibration**: Calibrating layer by layer with the upstream layers already fake-quantized, so each observer sees the error that earlier boundaries inject. It matters most at low bit widths. (Chapter 12)
 
-**Sequential MSE**: An AIMET weight technique that searches each layer's weight-scale candidates for the one that minimizes the layer's output error, using inputs produced by the already-quantized preceding layers. It is cheaper than AdaRound and the default weight technique in Qualcomm's LLM recipes. (Chapter 25)
+**Sequential MSE**: An AIMET weight technique that searches each layer's weight-scale candidates for the one that minimizes the layer's output error, using inputs produced by the already-quantized preceding layers. It is cheaper than AdaRound and the default weight technique in Qualcomm's LLM recipes. (Chapter 24)
 
 **Sign**: The floating-point bit that is 0 for positive values and 1 for negative ones. (Chapter 2)
 
@@ -638,7 +638,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **SmoothQuant**: A method that rescales each input channel to move range from the activations into the weights, \\(XW^\top = (X\,\mathrm{diag}(s)^{-1})(W\,\mathrm{diag}(s))^\top\\), and folds the rescaling into neighbouring operators so it costs nothing at runtime. (Chapter 18)
 
-**SNPE**: Snapdragon Neural Processing Engine, the older, higher-level QAIRT engine with its own runtime API. It loads the same DLC format as QNN and is legacy for new projects. (Chapter 25)
+**SNPE**: Snapdragon Neural Processing Engine, the older, higher-level QAIRT engine with its own runtime API. It loads the same DLC format as QNN and is legacy for new projects. (Chapter 24)
 
 **Softmax quantization**: Representing the softmax output, a probability in \\([0, 1]\\), on a fixed UINT8 grid with scale \\(1/256\\) and zero-point 0. Long contexts push small probabilities below the first step. (Chapter 17)
 
@@ -660,7 +660,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Straight-through estimator (STE)**: The QAT gradient rule that treats the derivative of rounding as 1 in the backward pass while keeping true rounding in the forward pass. (Chapter 14)
 
-**Strongly typed network (strong typing)**: A TensorRT network in which the type of each tensor follows from the types of the inputs, weights and explicit Cast and Q/DQ operations, so the builder never lowers precision on its own. Every TensorRT 11 network is strongly typed; TensorRT 10.x enables it with the `STRONGLY_TYPED` creation flag or `--stronglyTyped`. Compare weak typing. (Chapter 26)
+**Strongly typed network (strong typing)**: A TensorRT network in which the type of each tensor follows from the types of the inputs, weights and explicit Cast and Q/DQ operations, so the builder never lowers precision on its own. Every TensorRT 11 network is strongly typed; TensorRT 10.x enables it with the `STRONGLY_TYPED` creation flag or `--stronglyTyped`. Compare weak typing. (Chapter 25)
 
 **Subnormal**: A floating-point value with an all-zeros exponent field and a nonzero mantissa. Subnormals fill the gap between zero and the smallest normal number with evenly spaced values of falling relative precision. (Chapter 2)
 
@@ -674,31 +674,31 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 ## T
 
-**Tactic**: TensorRT's name for a candidate kernel implementation. The builder times the tactics of every fused layer on the build GPU and keeps the fastest. (Chapter 26)
+**Tactic**: TensorRT's name for a candidate kernel implementation. The builder times the tactics of every fused layer on the build GPU and keeps the fastest. (Chapter 25)
 
 **Tail Clipping**: The failure pattern in which the range is too narrow and large values saturate. The saturation rate sits far above the observer's nominal clipped fraction. (Chapter 16)
 
 **Tensor core**: An NVIDIA matrix unit that operates on whole matrix fragments at warp level, for example the Ampere `mma.sync` m16n8k32 INT8 instruction with INT32 accumulation. (Chapter 11)
 
-**Tensor parallelism**: Splitting each linear layer's weights across GPUs and all-reducing the partial results twice per layer. Its degree must divide the numbers of attention heads and KV heads, and it needs NVLink-class links to be practical. (Chapter 26)
+**Tensor parallelism**: Splitting each linear layer's weights across GPUs and all-reducing the partial results twice per layer. Its degree must divide the numbers of attention heads and KV heads, and it needs NVLink-class links to be practical. (Chapter 25)
 
-**TensorQuantizer**: The ModelOpt module that `mtq.quantize` places on a layer's inputs, weights and optionally outputs: the fake-quantization node of the simulated model. (Chapter 26)
+**TensorQuantizer**: The ModelOpt module that `mtq.quantize` places on a layer's inputs, weights and optionally outputs: the fake-quantization node of the simulated model. (Chapter 25)
 
-**TensorRT**: NVIDIA's compiler and runtime for general networks. It parses an ONNX graph, fuses operators and Q/DQ pairs into kernels, times candidate kernels on the target GPU, and serializes the result as an engine. (Chapter 26)
+**TensorRT**: NVIDIA's compiler and runtime for general networks. It parses an ONNX graph, fuses operators and Q/DQ pairs into kernels, times candidate kernels on the target GPU, and serializes the result as an engine. (Chapter 25)
 
-**TensorRT-LLM**: NVIDIA's runtime for large language models. Since releases 1.2 and 1.3 it is a PyTorch-based library with hand-written attention, GEMM and mixture-of-experts kernels, a paged KV-cache manager and in-flight batching, which loads ModelOpt checkpoints directly and builds no TensorRT engine. (Chapter 26)
+**TensorRT-LLM**: NVIDIA's runtime for large language models. Since releases 1.2 and 1.3 it is a PyTorch-based library with hand-written attention, GEMM and mixture-of-experts kernels, a paged KV-cache manager and in-flight batching, which loads ModelOpt checkpoints directly and builds no TensorRT engine. (Chapter 25)
 
 **TF32**: An internal format of NVIDIA tensor cores that rounds FP32 inputs to a 10-bit mantissa before multiplication and accumulates in FP32. It combines the range of FP32 with the precision of FP16. (Chapter 2)
 
-**Timing cache**: A file of tactic timings that TensorRT reuses when it rebuilds on the same GPU and TensorRT version. It shortens builds and makes tactic selection, and therefore the engine's output bits, repeatable. (Chapter 26)
+**Timing cache**: A file of tactic timings that TensorRT reuses when it rebuilds on the same GPU and TensorRT version. It shortens builds and makes tactic selection, and therefore the engine's output bits, repeatable. (Chapter 25)
 
 **Token-dynamic**: Activation range variation along the token dimension, in which some tokens produce much larger values than others and the magnitudes change from input to input. Per-token scales computed at run time absorb it. (Chapter 5; full treatment in Chapter 17)
 
-**Torch-TensorRT**: A compiler that runs PyTorch programs through TensorRT with no ONNX step; operators TensorRT cannot run stay in PyTorch. (Chapter 26)
+**Torch-TensorRT**: A compiler that runs PyTorch programs through TensorRT with no ONNX step; operators TensorRT cannot run stay in PyTorch. (Chapter 25)
 
-**Triton Inference Server**: NVIDIA's model server. It hosts models behind HTTP and gRPC endpoints with dynamic batching, model versioning and metrics, through a TensorRT backend for engines and a TensorRT-LLM backend for LLMs. (Chapter 26)
+**Triton Inference Server**: NVIDIA's model server. It hosts models behind HTTP and gRPC endpoints with dynamic batching, model versioning and metrics, through a TensorRT backend for engines and a TensorRT-LLM backend for LLMs. (Chapter 25)
 
-**trtexec**: TensorRT's command-line tool that builds an engine from an ONNX file and benchmarks it with synthetic inputs. In TensorRT 11 it keeps only the options for shapes, memory, caching and benchmarking; the precision options are removed. (Chapter 26)
+**trtexec**: TensorRT's command-line tool that builds an engine from an ONNX file and benchmarks it with synthetic inputs. In TensorRT 11 it keeps only the options for shapes, memory, caching and benchmarking; the precision options are removed. (Chapter 25)
 
 **Truncation**: Rounding toward zero by discarding the fractional part, the behaviour of a C cast from float to integer. (Chapter 2)
 
@@ -708,7 +708,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **ULP**: see Unit in the last place.
 
-**Unified Hugging Face checkpoint**: ModelOpt's LLM export format: safetensors files with the quantized weights and their scales, plus an `hf_quant_config.json` that records the format of each layer and of the KV cache. TensorRT-LLM, vLLM and SGLang load it. (Chapter 26)
+**Unified Hugging Face checkpoint**: ModelOpt's LLM export format: safetensors files with the quantized weights and their scales, plus an `hf_quant_config.json` that records the format of each layer and of the KV cache. TensorRT-LLM, vLLM and SGLang load it. (Chapter 25)
 
 **Uniform grid**: A grid with one step size across its whole interval. Deployed integer kernels use uniform grids almost exclusively. (Chapter 3)
 
@@ -722,13 +722,13 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **`vpmaddubsw`**: The pre-VNNI x86 instruction that multiplies UINT8 by INT8 bytes and adds adjacent pairs of products into 16-bit lanes with signed saturation. Full-range UINT8 activations can saturate it. (Chapter 11)
 
-**VTCM**: Vector Tightly Coupled Memory, the software-managed on-chip SRAM of a few megabytes through which the Hexagon NPU's HVX and HMX units exchange tiles. The compiler takes its budget as a configuration value (`vtcm_mb`). (Chapter 25)
+**VTCM**: Vector Tightly Coupled Memory, the software-managed on-chip SRAM of a few megabytes through which the Hexagon NPU's HVX and HMX units exchange tiles. The compiler takes its budget as a configuration value (`vtcm_mb`). (Chapter 24)
 
 ## W
 
 **W8A8-FP8**: Inference with E4M3 weights and E4M3 activations, the common FP8 configuration on Hopper-class and newer GPUs. (Chapter 19)
 
-**Weak typing**: The TensorRT mode in which precision flags let the builder choose each layer's precision on timing, the setting under which Silent Fallback occurred. TensorRT 10.12 deprecated it and TensorRT 11.0 removed it. Compare strongly typed network. (Chapter 26)
+**Weak typing**: The TensorRT mode in which precision flags let the builder choose each layer's precision on timing, the setting under which Silent Fallback occurred. TensorRT 10.12 deprecated it and TensorRT 11.0 removed it. Compare strongly typed network. (Chapter 25)
 
 **Weight-and-activation quantization**: Schemes such as W8A8 and W4A4 that run the matrix multiplication itself in low precision and therefore must quantize activations. They speed up compute-bound prefill. (Chapter 17)
 
@@ -740,13 +740,13 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Weights**: The learned parameters of a model, fixed after training and known before deployment. (Chapter 1)
 
-**Weight sharing**: A context-binary feature in which several graphs, such as an LLM's prefill and decode graphs, read the same weight buffers, so the binary stores the weights once. (Chapter 25)
+**Weight sharing**: A context-binary feature in which several graphs, such as an LLM's prefill and decode graphs, read the same weight buffers, so the binary stores the weights once. (Chapter 24)
 
-**Weight stripping and refit**: Building a TensorRT plan without its refittable weights (`--stripWeights`) and refitting them from the original ONNX file at load time. One small plan then serves several fine-tuned weight sets of the same architecture; a quantized engine needs weights quantized with the same scales structure. (Chapter 26)
+**Weight stripping and refit**: Building a TensorRT plan without its refittable weights (`--stripWeights`) and refitting them from the original ONNX file at load time. One small plan then serves several fine-tuned weight sets of the same architecture; a quantized engine needs weights quantized with the same scales structure. (Chapter 25)
 
 **Wraparound**: Two's-complement overflow behaviour in which the result is the true value modulo \\(2^{\text{bits}}\\), so INT8 \\(127 + 1\\) yields \\(-128\\). It raises no exception. (Chapter 7; type behaviour in Chapter 2)
 
-**WxAy notation**: The naming of a scheme by the precision of the weights (W) and the activations (A) that enter the matrix multiplications, for example W8A8 or W4A16. On GPUs A16 denotes 16-bit floating-point activations; on Qualcomm NPU stacks it denotes 16-bit integer activations, UINT16 with an offset by default. (Chapters 17, 25)
+**WxAy notation**: The naming of a scheme by the precision of the weights (W) and the activations (A) that enter the matrix multiplications, for example W8A8 or W4A16. On GPUs A16 denotes 16-bit floating-point activations; on Qualcomm NPU stacks it denotes 16-bit integer activations, UINT16 with an offset by default. (Chapters 17, 24)
 
 ## Z
 

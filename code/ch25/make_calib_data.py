@@ -1,7 +1,7 @@
-"""Chapter 26, Listing 26.1: build a calibration .npz for ModelOpt ONNX PTQ.
+"""Chapter 25, Listing 25.1: build a calibration .npz for ModelOpt ONNX PTQ.
 
 `PREPROCESS` is the single source of truth for preprocessing: calibration (this file),
-evaluation and the serving client (Listing 26.5) and Polygraphy's data loader
+evaluation and the serving client (Listing 25.5) and Polygraphy's data loader
 (`calib_loader.py`, through `load_data`) all import it. `make_calibration_npz` is the listing.
 The full file adds:
 - `check_calibration_npz`: float32, C-contiguous, NCHW [N, 3, 224, 224], and the array key

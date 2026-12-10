@@ -82,7 +82,7 @@ where \\(S\\) is the weight's scale (here the per-channel scale \\(S_j\\) of its
 
 ### Keeping First and Last Layers in Higher Precision
 
-Many PTQ recipes keep the first and last layers of a network in higher precision by default, either INT8 when the rest of the model goes to INT4, or FP16 when the rest goes to INT8. The first layer of a vision model sees raw pixels on three input channels, so each output depends on only \\(3 k^2\\) products (27 for a 3×3 kernel) and gets little of the error averaging that Chapter 6 showed for long dot products. The last layer produces the logits or token probabilities directly, so its error reaches the task metric without passing through any later layer that might attenuate it. Both layers are a small fraction of the compute in most models, so keeping them wide costs little speed. Treat the rule as a starting point; Chapter 15 measures which layers are actually sensitive.
+Many PTQ recipes keep the first and last layers of a network in higher precision by default, either INT8 when the rest of the model goes to INT4, or FP16 when the rest goes to INT8. The first layer of a vision model sees raw pixels on three input channels, so each output depends on only \\(3 k^2\\) products (27 for a 3×3 kernel) and any error it introduces passes through every later layer, which can amplify it (Chapter 9). The last layer produces the logits or token probabilities directly, so its error reaches the task metric without passing through any later layer that might attenuate it. Both layers are a small fraction of the compute in most models, so keeping them wide costs little speed. Treat the rule as a starting point; Chapter 15 measures which layers are actually sensitive.
 
 ## The Deployed Model
 

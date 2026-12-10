@@ -1,4 +1,4 @@
-"""Chapter 26, Listing 26.4: run a TensorRT engine through the name-based tensor API.
+"""Chapter 25, Listing 25.4: run a TensorRT engine through the name-based tensor API.
 
 `run_engine` is the listing: enumerate I/O tensors (`num_io_tensors`, `get_tensor_name`),
 set input shapes and device addresses by name, allocate outputs once their shapes are known,
@@ -9,7 +9,7 @@ buffers. The full file adds:
 - deserialized engines cached per plan file, since deserialization is the slow step;
 - a self-test against ONNX Runtime on a random input (`--onnx`).
 
-TensorRT is imported inside the functions, so Listing 26.5 can import this module without it.
+TensorRT is imported inside the functions, so Listing 25.5 can import this module without it.
 Needs TensorRT and a CUDA GPU to run an engine.
 """
 import argparse

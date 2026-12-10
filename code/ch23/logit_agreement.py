@@ -1,4 +1,4 @@
-"""Chapter 24, Listing 24.1: next-token KL divergence and top-1 agreement, bucketed by position.
+"""Chapter 23, Listing 23.1: next-token KL divergence and top-1 agreement, bucketed by position.
 
 `logit_agreement` runs a reference and a quantized causal LM (Hugging Face style: the output has
 `.logits` of shape [batch, seq, vocab]) on the same token batches and reports, per position

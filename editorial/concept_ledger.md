@@ -115,7 +115,7 @@ Runtime (performance) patterns:
 - **Fusion Loss**: expected fusion did not happen.
 - **Dequantization Overhead**: unpack/convert costs eat the bandwidth gain.
 
-LLM-specific signals: diagnosed in Chapter 24, using these same names.
+LLM-specific signals: diagnosed in Chapter 23, using these same names.
 
 ## Part IV — Transformers and LLMs
 
@@ -142,7 +142,7 @@ LLM-specific signals: diagnosed in Chapter 24, using these same names.
 | SpQR, QuIP#, HQQ, OmniQuant (survey) | 21 |
 | KV-cache size formula, GQA/MQA, PagedAttention | 22 |
 | KIVI (per-channel K / per-token V), pre/post-RoPE, FP8 KV scales | 22 |
-| strategy decision guide, technique × failure matrix, LLM diagnosis | 24 |
+| strategy decision guide, technique × failure matrix, LLM diagnosis | 23 |
 
 ## Appendices
 
