@@ -21,11 +21,15 @@ def quantize_fp8(x, block=None, eps=1e-12):
     e.g. (1, 128) for activations and (128, 128) for weights."""
     R, C = x.shape
     br, bc = block or (R, C)
-    t = x.float().reshape(R // br, br, C // bc, bc)    # requires R % br == C % bc == 0
+    # Requires R % br == C % bc == 0.
+    t = x.float().reshape(R // br, br, C // bc, bc)
     amax = t.abs().amax(dim=(1, 3), keepdim=True)
     scale = (amax / E4M3_MAX).clamp(min=eps)
-    xq = (t / scale).clamp(-E4M3_MAX, E4M3_MAX)        # saturate: a plain cast gives NaN
-    return xq.to(torch.float8_e4m3fn).reshape(R, C), scale.reshape(R // br, C // bc)
+    # Saturate: a plain cast gives NaN.
+    xq = (t / scale).clamp(-E4M3_MAX, E4M3_MAX)
+    xq = xq.to(torch.float8_e4m3fn).reshape(R, C)
+    scale = scale.reshape(R // br, C // bc)
+    return xq, scale
 
 def dequantize_fp8(xq, scale):
     R, C = xq.shape
@@ -68,11 +72,11 @@ def round_e2m1(x):
 
 
 def mxfp4_quantize(x, block=32, e_max=2):
-    """OCP MX: one E8M0 (power-of-two) scale per block, X = 2^(floor(log2 amax) - e_max)."""
+    """OCP MX: one E8M0 power-of-two scale per block."""
     xb = x.reshape(-1, block)
     amax = np.abs(xb).max(axis=1, keepdims=True)
-    X = 2.0 ** (np.floor(np.log2(np.maximum(amax, 2.0**-127))) - e_max)
-    return (round_e2m1(xb / X) * X).reshape(x.shape), X.ravel()
+    scale = 2.0 ** (np.floor(np.log2(np.maximum(amax, 2.0**-127))) - e_max)
+    return (round_e2m1(xb / scale) * scale).reshape(x.shape), scale.ravel()
 
 
 def nvfp4_quantize(x, block=16):
@@ -80,10 +84,12 @@ def nvfp4_quantize(x, block=16):
     equal to the block amax / 6 in units of the tensor scale."""
     g = np.abs(x).max() / (6 * E4M3_MAX)
     xb = x.reshape(-1, block)
-    s_units = np.abs(xb).max(axis=1, keepdims=True) / 6 / g
-    s_e4m3 = torch.from_numpy(s_units).float().to(torch.float8_e4m3fn).double().numpy()
-    s = s_e4m3 * g                                          # effective block scale
-    return (round_e2m1(xb / s) * s).reshape(x.shape), s.ravel()
+    scale_units = np.abs(xb).max(axis=1, keepdims=True) / 6 / g
+    scale_e4m3 = torch.from_numpy(scale_units).float().to(
+        torch.float8_e4m3fn).double().numpy()
+    effective_scale = scale_e4m3 * g
+    values = (round_e2m1(xb / effective_scale) * effective_scale).reshape(x.shape)
+    return values, effective_scale.ravel(), scale_e4m3.ravel(), g
 
 
 # ---------------------------------------------------------------------------
@@ -173,22 +179,29 @@ def demo_delayed_scaling():
 
 def demo_fp4_blocks():
     b = np.array([0.12, -0.5, 2.3, 7.5, -1.1, 0.03, 3.9, -6.2])
-    mx, X = mxfp4_quantize(b, block=8)
-    print(f"MXFP4: X = {X[0]:g}, values {mx.tolist()}, MSE {np.mean((mx - b) ** 2):.3f}")
-    assert X[0] == 1.0 and mx.tolist() == [0, -0.5, 2, 6, -1, 0, 4, -6]
+    mx, scale = mxfp4_quantize(b, block=8)
+    print(f"MXFP4: scale = {scale[0]:g}, values {mx.tolist()}, "
+          f"MSE {np.mean((mx - b) ** 2):.3f}")
+    assert scale[0] == 1.0 and mx.tolist() == [0, -0.5, 2, 6, -1, 0, 4, -6]
     assert round(np.mean((mx - b) ** 2), 3) == 0.302 and abs(mx - b).max() == 1.5
-    nv, s = nvfp4_quantize(b, block=8)
-    print(f"NVFP4: block scale {s[0]:g}, values {nv.tolist()}, MSE {np.mean((nv - b) ** 2):.3f}")
-    assert np.isclose(s[0], 1.25)
+    nv_input = np.concatenate((b, np.zeros(8), [30.0], np.zeros(15)))
+    nv, effective, stored, global_scale = nvfp4_quantize(nv_input, block=16)
+    print(f"NVFP4: global scale {global_scale:.5f}, stored block scale "
+          f"{stored[0]:g}, effective block scale {effective[0]:g}")
+    print(f"  excerpt values {nv[:8].tolist()}, MSE "
+          f"{np.mean((nv[:8] - b) ** 2):.3f}")
+    assert np.isclose(global_scale, 30 / (6 * 448))
+    assert stored[0] == 112 and np.isclose(effective[0], 1.25)
     assert np.allclose(np.round(b / 1.25, 3), [0.096, -0.4, 1.84, 6.0, -0.88, 0.024, 3.12, -4.96])
-    assert np.allclose(nv, [0, -0.625, 2.5, 7.5, -1.25, 0, 3.75, -5.0])
-    assert round(np.mean((nv - b) ** 2), 3) == 0.194 and round(abs(nv - b).max(), 2) == 1.2
+    assert np.allclose(nv[:8], [0, -0.625, 2.5, 7.5, -1.25, 0, 3.75, -5.0])
+    assert round(np.mean((nv[:8] - b) ** 2), 3) == 0.194
+    assert round(abs(nv[:8] - b).max(), 2) == 1.2
     # Storage per element.
     assert (8 + 8 / 32, 6 + 8 / 32, 4 + 8 / 32, 4 + 8 / 16) == (8.25, 6.25, 4.25, 4.5)
     # A 32-element MXFP4 block on random data: the power-of-two scale clips values above 6X.
     x = np.random.default_rng(1).normal(size=4096)
     mxq, _ = mxfp4_quantize(x)
-    nvq, _ = nvfp4_quantize(x)
+    nvq, _, _, _ = nvfp4_quantize(x)
     print(f"Gaussian 4096 values: MXFP4 SQNR {sqnr_db(x, mxq):.1f} dB, NVFP4 SQNR {sqnr_db(x, nvq):.1f} dB")
     assert sqnr_db(x, nvq) > sqnr_db(x, mxq)
 

@@ -34,8 +34,8 @@ def probe_linear_inputs(model, batches):
         h.remove()
     for s in stats.values():
         ch = s["ch"]
-        s["ch_ratio"] = (ch.max() / ch.median()).item()      # channel outlier ratio
-        s["top"] = ch.topk(8).indices.tolist()                 # outlier channel ids
+        s["ch_ratio"] = (ch.max() / ch.median()).item()
+        s["top"] = ch.topk(8).indices.tolist()
     return stats
 
 

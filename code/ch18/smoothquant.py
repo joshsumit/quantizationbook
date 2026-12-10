@@ -20,8 +20,9 @@ def smooth_qkv(norm, linears, act_absmax, alpha=0.5, eps=1e-5):
     """norm.weight: gamma [in]; each linear.weight: [out, in];
     act_absmax: calibrated max |X[:, j]| of the norm output, shape [in]."""
     w_absmax = torch.stack(
-        [l.weight.abs().amax(dim=0) for l in linears]).amax(dim=0)   # per column
-    s = act_absmax.clamp(min=eps).pow(alpha) / w_absmax.clamp(min=eps).pow(1 - alpha)
+        [l.weight.abs().amax(dim=0) for l in linears]).amax(dim=0)
+    s = (act_absmax.clamp(min=eps).pow(alpha)
+         / w_absmax.clamp(min=eps).pow(1 - alpha))
     s = s.clamp(min=eps)
     norm.weight.div_(s)              # X~ = X diag(s)^-1, folded into gamma
     for l in linears:

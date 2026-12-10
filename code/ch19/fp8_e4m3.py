@@ -23,16 +23,17 @@ def e4m3_decode(b):
     v = np.where((e == 15) & (m == 7), np.nan, v)        # S.1111.111 = NaN
     return np.where(s == 1, -v, v)
 
-_VALS = e4m3_decode(np.arange(127, dtype=np.uint8))       # codes 0..126, ascending
+_VALS = e4m3_decode(np.arange(127, dtype=np.uint8))  # codes 0..126, ascending
 
 def e4m3_encode(x, saturate=True):
     x = np.asarray(x, dtype=np.float64)
     a = np.minimum(np.abs(x), 448.0) if saturate else np.abs(x)
     i = np.clip(np.searchsorted(_VALS, a), 1, 126)
     lo, hi = _VALS[i - 1], _VALS[i]
-    up = (a - lo > hi - a) | ((a - lo == hi - a) & (i % 2 == 0))   # ties to even
+    up = ((a - lo > hi - a)
+          | ((a - lo == hi - a) & (i % 2 == 0)))  # ties to even
     code = np.where(up, i, i - 1).astype(np.uint8)
-    code = np.where(a > 464.0, 0x7F, code)                 # rounds past 448 -> NaN
+    code = np.where(a > 464.0, 0x7F, code)  # rounds past 448 -> NaN
     code = np.where(np.isnan(a), 0x7F, code)               # NaN stays NaN
     return code | (np.signbit(x).astype(np.uint8) << 7)
 

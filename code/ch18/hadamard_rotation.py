@@ -15,7 +15,8 @@ import numpy as np
 from scipy.linalg import hadamard
 
 def fwht(x):
-    """Normalized fast Walsh-Hadamard transform over the last dim (power of 2)."""
+    """Normalized fast Walsh-Hadamard transform over the last dim
+    (power of 2)."""
     n, h, y = x.shape[-1], 1, x.clone()
     while h < n:
         y = y.view(*x.shape[:-1], n // (2 * h), 2, h)
