@@ -23,7 +23,10 @@ typedef _Float16 half;
 typedef float half;
 #endif
 
-/* y[n] = sum_k x[k] * w[n][k]; w stored as packed INT4, one FP16 scale per group. */
+/*
+ * y[n] = sum_k x[k] * w[n][k];
+ * w is packed INT4 with one FP16 scale per group.
+ */
 void w4a16_gemv(const uint8_t *wq, const half *scales, const half *x,
                 half *y, int N, int K, int g) {
     for (int n = 0; n < N; n++) {

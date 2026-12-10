@@ -19,7 +19,8 @@ def nf4_quantize(w, block=64):
     return idx.astype(np.uint8), absmax.astype(np.float32)
 
 def nf4_dequantize(idx, absmax):
-    return NF4[idx] * absmax                               # table lookup, then scale
+    # Table lookup, then scale.
+    return NF4[idx] * absmax
 
 
 def int4_sym_blocks(wb):
