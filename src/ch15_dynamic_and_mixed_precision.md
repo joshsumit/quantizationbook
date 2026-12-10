@@ -222,7 +222,7 @@ The four ways of producing a quantized model in Part III differ in what they fix
 | Mixed precision | Loss concentrated in a few layers | Sensitivity analysis, larger model, precision boundaries | Static or dynamic, per-layer precision |
 | QAT (Chapter 14) | Loss spread across many layers; low bit widths | Training pipeline, labelled data, GPU time | Static |
 
-The methods compose. A common sequence runs PTQ first, applies sensitivity analysis to its result, keeps the few sensitive layers in higher precision, and reaches for QAT only when the remaining loss is spread too widely for mixed precision to absorb. Chapter 23 extends this comparison with the transformer-specific techniques of Part IV.
+The methods compose. A common sequence runs PTQ first, applies sensitivity analysis to its result, keeps the few sensitive layers in higher precision, and reaches for QAT only when the remaining loss is spread too widely for mixed precision to absorb. Chapter 24 extends this comparison with the transformer-specific techniques of Part IV.
 
 ## Summary
 

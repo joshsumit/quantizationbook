@@ -1,10 +1,10 @@
-"""Chapter 25, Listing 25.2: PyTorch PTQ of ResNet-50 with ModelOpt and export to Q/DQ ONNX.
+"""Chapter 26, Listing 26.2: PyTorch PTQ of ResNet-50 with ModelOpt and export to Q/DQ ONNX.
 
 `quantize_and_export` is the listing: `mtq.quantize` with a predefined configuration
 (`INT8_DEFAULT_CFG` by default), a 512-image forward loop, the simulated (fake-quant) top-1
 before any compilation, and ONNX export with a dynamic batch through the TorchScript exporter
 (`dynamo=False`; PyTorch 2.9 made the Dynamo exporter the default). The full file adds:
-- data loaders built on `PREPROCESS` (Listing 25.1) and a top-1 evaluation loop;
+- data loaders built on `PREPROCESS` (Listing 26.1) and a top-1 evaluation loop;
 - a CLI to choose INT8 or FP8 (`FP8_DEFAULT_CFG`); FP8 exports through ModelOpt's
   `get_onnx_bytes_and_metadata`, which handles FP8 convolutions;
 - `qdq_summary`, the check that the exported graph contains QuantizeLinear/DequantizeLinear
@@ -77,7 +77,7 @@ def export_check_demo():
 # ---------------------------------------------------------------- ModelOpt path
 
 def quantize_and_export(calib_loader, eval_fn, out_path, cfg=None):
-    """Listing 25.2 (cfg defaults to mtq.INT8_DEFAULT_CFG; out_path=None skips the export)."""
+    """Listing 26.2 (cfg defaults to mtq.INT8_DEFAULT_CFG; out_path=None skips the export)."""
     import torchvision
     import modelopt.torch.quantization as mtq
     cfg = mtq.INT8_DEFAULT_CFG if cfg is None else cfg

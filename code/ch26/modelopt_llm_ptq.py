@@ -1,4 +1,4 @@
-"""Chapter 25, Listing 25.6: ModelOpt PTQ of a Hugging Face causal LM and unified-checkpoint export.
+"""Chapter 26, Listing 26.6: ModelOpt PTQ of a Hugging Face causal LM and unified-checkpoint export.
 
 `quantize_llm` is the listing: FP8 W8A8 weights and activations with an FP8 KV cache
 (`FP8_DEFAULT_CFG` merged with `FP8_KV_CFG` through `mtq.update_quant_cfg_with_kv_cache_quant`),
@@ -23,7 +23,7 @@ GB, KIB = 1e9, 1024
 
 
 def capacity_numbers():
-    """Running example on an 80 GB H100 (Chapter 23) and the 70B multi-GPU example."""
+    """Running example on an 80 GB H100 (Chapter 24) and the 70B multi-GPU example."""
     layers, kv_heads, head_dim = 32, 8, 128
     kv_per_token = 2 * layers * kv_heads * head_dim * 1          # FP8: 1 byte per element
     pool_bytes = 60 * GB                                         # after 8.0 GB of FP8 weights
@@ -50,7 +50,7 @@ def self_test():
 
 
 def quantize_llm(model_id, prompts, export_dir, w_cfg=None, kv_cfg=None):
-    """Listing 25.6 (w_cfg and kv_cfg default to mtq.FP8_DEFAULT_CFG and mtq.FP8_KV_CFG)."""
+    """Listing 26.6 (w_cfg and kv_cfg default to mtq.FP8_DEFAULT_CFG and mtq.FP8_KV_CFG)."""
     import torch
     import modelopt.torch.quantization as mtq
     from modelopt.torch.export import export_hf_checkpoint

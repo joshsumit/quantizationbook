@@ -164,7 +164,7 @@ KV errors scale with context: a longer context means more quantized entries per 
 4. **Test retrieval.** Run passkey or needle-in-a-haystack retrieval at several context lengths and insertion depths, and a long-context suite such as RULER or LongBench. Retrieval fails sharply when key error corrupts the logits of the one token that matters.
 5. **Measure the systems gain.** Record decode time per step and the largest batch that fits at the target context, since freeing memory for batch size is often the main benefit.
 
-The table in Section 'Symptoms and Their Patterns' in Chapter 23 maps the symptoms this procedure exposes onto the failure names of Chapter 16, with the first check and the remedy for each. Two of its rows cover the cache: late position buckets that degrade, and large errors traced to the first tokens. A quantized cache that slows decode down is the Dequantization Overhead of Chapter 16, located in the attention kernel.
+The table in Section 'Symptoms and Their Patterns' in Chapter 24 maps the symptoms this procedure exposes onto the failure names of Chapter 16, with the first check and the remedy for each. Two of its rows cover the cache: late position buckets that degrade, and large errors traced to the first tokens. A quantized cache that slows decode down is the Dequantization Overhead of Chapter 16, located in the attention kernel.
 
 ## Summary
 
@@ -172,7 +172,7 @@ The KV cache holds per-token keys and values for every layer and KV head. Its si
 
 Keys and values need different treatment. Keys carry stable outlier channels and enter softmax logits, so they need per-channel scales over groups of tokens, ideally before RoPE, with attention-sink tokens kept in FP16. Values enter a weighted average and take per-token scales and fewer bits. FP8 E4M3 with calibrated per-layer `k_scale` and `v_scale` halves the cache with little loss; INT4 and INT2 group-wise formats such as KIVI and KVQuant reach 3–5 bits per element, with metadata setting the floor.
 
-Quantization happens on write, inside the kernel that stores new tokens into the paged cache, and dequantization happens inside the attention kernel, block by block. Because errors grow with context, evaluation buckets perplexity by position, diffs output distributions, and tests retrieval at the served context length. With weights, activations and the cache all covered, the remaining question is how to combine these techniques for a given model, workload and accuracy budget. Chapter 23 turns the methods of Parts III and IV into a decision procedure.
+Quantization happens on write, inside the kernel that stores new tokens into the paged cache, and dequantization happens inside the attention kernel, block by block. Because errors grow with context, evaluation buckets perplexity by position, diffs output distributions, and tests retrieval at the served context length. With weights, activations and the cache all covered, the remaining question is how to combine these techniques for a given model, workload and accuracy budget. Chapter 24 turns the methods of Parts III and IV into a decision procedure.
 
 ## Further Reading
 

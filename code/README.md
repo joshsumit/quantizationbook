@@ -4,7 +4,7 @@ This directory holds the full programs behind every numbered listing in the book
 
 ## Layout
 
-One directory per chapter (`ch01` … `ch25`) plus `appB` for the Appendix B walkthroughs. `editorial/code_manifest.md` maps every listing to its file and gives a one-line purpose.
+One directory per chapter (`ch01` … `ch26`) plus `appB` for the Appendix B walkthroughs. `editorial/code_manifest.md` maps every listing to its file and gives a one-line purpose.
 
 ## Running
 
@@ -25,7 +25,7 @@ Each Python file runs on a CPU in well under a minute, needs no network access a
 Some files depend on hardware or vendor SDKs that most machines lack:
 
 - **x86 VNNI** (`code/ch11/`): the AVX-512 VNNI kernel compiles everywhere and runs only on CPUs with `avx512_vnni`. A portable scalar reference always runs, and an AVX-VNNI path runs where available.
-- **Qualcomm and NVIDIA stacks** (`code/ch24/`, `code/ch25/`): AIMET, QAIRT, Qualcomm AI Hub, TensorRT, ModelOpt and TensorRT-LLM are imported lazily. Without them, each file prints `skipped: … not installed` and exits 0 after running its vendor-independent checks.
+- **Qualcomm and NVIDIA stacks** (`code/ch26/`, `code/ch26/`): AIMET, QAIRT, Qualcomm AI Hub, TensorRT, ModelOpt and TensorRT-LLM are imported lazily. Without them, each file prints `skipped: … not installed` and exits 0 after running its vendor-independent checks.
 
 ## Conventions
 

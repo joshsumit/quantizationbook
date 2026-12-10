@@ -1,4 +1,4 @@
-"""Chapter 25, Listing 25.7: audit the scales of a Q/DQ ONNX graph before building an engine.
+"""Chapter 26, Listing 26.7: audit the scales of a Q/DQ ONNX graph before building an engine.
 
 `audit_qdq_scales` follows the listing: it collects the scale of every QuantizeLinear node and
 reports scales that are non-finite (overflow in calibration), zero (the calibrator saw no

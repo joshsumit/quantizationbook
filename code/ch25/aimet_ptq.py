@@ -1,4 +1,4 @@
-"""Chapter 24, Listing 24.1: AIMET PTQ for a Hexagon HTP V75 target (Snapdragon 8 Gen 3).
+"""Chapter 25, Listing 25.1: AIMET PTQ for a Hexagon HTP V75 target (Snapdragon 8 Gen 3).
 
 `run_ptq` is the listing: BN fold + CLE (`equalize_model`), a QuantSim built with the
 `htp_v75` target configuration and the `post_training_tf_enhanced` observer, Sequential MSE
@@ -7,7 +7,7 @@ encodings. The full file adds:
 - ImageNet-style data loaders, a model loader and a top-1 evaluation loop;
 - `run_adaround`, the AdaRound variant (`default_param_bw=8`, since AdaRound defaults to 4);
 - `run_qat`, a short QAT loop on `sim.model` (Chapter 14);
-- an encodings-file reader and triage (Table 24.3) that runs without AIMET on the exported
+- an encodings-file reader and triage (Table 25.3) that runs without AIMET on the exported
   file or on the chapter's sample, and recomputes the chapter's encodings numbers.
 
 AIMET (`pip install aimet-torch`, 2.x) and a CUDA workstation are needed for the PTQ part.
@@ -92,7 +92,7 @@ def read_encodings(obj):
 
 
 def triage(entries, one_sided=(), graph_tensors=None, jump=10.0):
-    """Table 24.3 checks. Returns a list of (tensor name, message)."""
+    """Table 25.3 checks. Returns a list of (tensor name, message)."""
     issues = []
     prev = None
     for e in entries:
@@ -185,7 +185,7 @@ def evaluate(model, val_loader, max_batches=None):
 
 
 def run_ptq(model, calib_loader, val_loader, out_dir="export", config="htp_v75"):
-    """Listing 24.1. `model` is the FP32 model in eval mode."""
+    """Listing 25.1. `model` is the FP32 model in eval mode."""
     import torch
     from aimet_torch import QuantizationSimModel
     from aimet_torch.common.defs import QuantScheme

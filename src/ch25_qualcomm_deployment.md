@@ -1,6 +1,6 @@
-# Chapter 24: Qualcomm Quantization and Deployment
+# Chapter 25: Qualcomm Quantization and Deployment
 
-Chapter 23 chose quantization schemes from three questions: what limits the workload, what the target executes natively and how much accuracy the application can give up. For a phone-class NPU its running example arrived at a fully static scheme: INT4 block-wise weights, INT16 activations and an INT8 KV cache, compiled ahead of time with one graph for prefill and one for decode. That chapter treated the NPU as an abstract capability envelope. This chapter opens the envelope for the most widely deployed mobile NPU, the Hexagon NPU in Qualcomm Snapdragon SoCs, and follows a model through the vendor toolchain that implements those choices.
+Chapter 24 chose quantization schemes from three questions: what limits the workload, what the target executes natively and how much accuracy the application can give up. For a phone-class NPU its running example arrived at a fully static scheme: INT4 block-wise weights, INT16 activations and an INT8 KV cache, compiled ahead of time with one graph for prefill and one for decode. That chapter treated the NPU as an abstract capability envelope. This chapter opens the envelope for the most widely deployed mobile NPU, the Hexagon NPU in Qualcomm Snapdragon SoCs, and follows a model through the vendor toolchain that implements those choices.
 
 The chapter follows a single arc. It starts with the software stack and the hardware execution model, because both constrain every quantization decision downstream. It then covers how AIMET produces quantization encodings, how the QAIRT converters and the context-binary generator compile them, how the compiled model is deployed through QNN tools, Qualcomm AI Hub, LiteRT or Genie for LLMs, and how to profile and debug the result on a device. After reading it, an engineer can take a PyTorch model to a profiled, validated context binary on a Snapdragon device, read the encodings file that carries the quantization contract, and map on-device symptoms to the failure patterns of Chapter 16.
 
@@ -36,7 +36,7 @@ Around QAIRT sit three further components. **AIMET** (AI Model Efficiency Toolki
                           LiteRT, ExecuTorch
 ```
 
-*Figure 24.1 — The QAIRT deployment pipeline. AIMET owns the quantization decisions; the converter, quantizer and context-binary generator turn them into an executable for one Hexagon architecture. Qualcomm AI Hub runs the same pipeline as a hosted service.*
+*Figure 25.1 — The QAIRT deployment pipeline. AIMET owns the quantization decisions; the converter, quantizer and context-binary generator turn them into an executable for one Hexagon architecture. Qualcomm AI Hub runs the same pipeline as a hosted service.*
 
 | Component | Role | Inputs and outputs | Status (December 2026) |
 |---|---|---|---|
@@ -47,7 +47,7 @@ Around QAIRT sit three further components. **AIMET** (AI Model Efficiency Toolki
 | Qualcomm AI Hub | Hosted compile, quantize, profile, inference; model zoo | Model → DLC, context binary, ONNX or LiteRT | Current; Python client `qai-hub` |
 | Genie | LLM runtime on QAIRT | Context binaries + JSON config + tokenizer | Current; `genie-t2t-run`, Genie C API |
 
-*Table 24.1 — Components of the Qualcomm AI stack.*
+*Table 25.1 — Components of the Qualcomm AI stack.*
 
 The table separates two kinds of artifact. AIMET and the AI Hub quantize job decide the numbers, the scales and bit widths; the converter, quantizer and context-binary generator decide the program that consumes them. Accuracy problems usually originate in the first group, and performance problems in the second.
 
@@ -68,7 +68,7 @@ The Hexagon NPU combines three kinds of execution unit with one shared on-chip m
             +---------------------------------------------------+
 ```
 
-*Figure 24.2 — The Hexagon NPU. The compiler tiles each operator so that its working set fits in VTCM, and DMA streams tiles between DDR and VTCM.*
+*Figure 25.2 — The Hexagon NPU. The compiler tiles each operator so that its working set fits in VTCM, and DMA streams tiles between DDR and VTCM.*
 
 Three properties of this design shape every quantization decision. First, the graph is compiled ahead of time with static shapes: the compiler schedules tiles, VTCM allocations and DMA transfers for one input shape, so a dynamic sequence length becomes a set of fixed-shape graphs. Second, the datapath is integer-first. The requantization of Chapter 9 runs as a fixed-point multiply and shift fused into the producing operator, and floating point, where it is supported at all, is 16-bit: the HTP backend has no FP32 arithmetic, runs FP32 graphs with FP16 math on the SoCs that support it, and adds BF16 on the newest Windows platforms. Third, any operator outside the backend's envelope runs elsewhere. A graph that the HTP backend cannot fully cover is partitioned, and the uncovered operators execute on the CPU with a conversion and a transfer at each boundary, the **Silent Fallback** pattern of Chapter 16.
 
@@ -88,7 +88,7 @@ Each Snapdragon generation carries a Hexagon architecture version, and the compi
 | Snapdragon X Elite (compute) | SC8380XP | V73 | 60 |
 | Snapdragon X2 Elite Extreme (compute) | SC8480XP | V81 | 88 |
 
-*Table 24.2 — Hexagon architecture by Snapdragon platform, from the QAIRT supported-SoC table. Newer platforms such as the Snapdragon 8 Elite Gen 6 appear in AI Hub and in newer SDKs.*
+*Table 25.2 — Hexagon architecture by Snapdragon platform, from the QAIRT supported-SoC table. Newer platforms such as the Snapdragon 8 Elite Gen 6 appear in AI Hub and in newer SDKs.*
 
 The data types follow the architecture. Every HTP generation runs INT8 and INT16 quantized networks; activation codes are 8 or 16 bits, weights 8 bits, 4 bits on the LLM-capable generations, or 16 bits for convolution-type operators on selected SoCs. FP16 arithmetic is available on selected SoCs, and BF16 on V81-based Windows platforms and later. INT4 weights and their block-wise form, LPBQ, appear in the LLM flows for V73 and later, which is also the minimum architecture that Genie's published LLM bundles target. Qualcomm does not publish a consolidated VTCM size per SoC; the compiler takes the budget as a configuration value (`vtcm_mb`, or from V81 a byte count in `vtcm_size`), a maximum-available setting exists, and an unofficial device log reports 8 MB on Snapdragon 8 Gen 3. TOPS figures are marketing numbers measured at INT8 or INT4 with sparsity assumptions, and the per-model profile is the only number worth planning with.
 
@@ -96,7 +96,7 @@ The data types follow the architecture. Every HTP generation runs INT8 and INT16
 
 Chapter 7 showed that a nonzero weight zero-point adds a correction term proportional to the sum of the input codes, which must be computed at run time. Symmetric weights remove it, and the remaining activation zero-point term folds into the INT32 bias at compile time. The HTP kernels are built around exactly this case: weights symmetric per output channel (per-tensor for some operators), activations asymmetric per tensor with a zero-point, and INT32 bias at the accumulator scale \\(S_x S_w\\). Chapter 4 showed why asymmetric activations matter for one-sided tensors such as ReLU, softmax and SiLU outputs. Qualcomm's HTP guidance recommends asymmetric activations, and QNN's default quantization schema is unsigned asymmetric, so activations become UINT8 or UINT16 codes with an offset. The HTP operator definitions also accept signed 16-bit activations, and the quantizer's `--act_quantizer_schema` option selects the symmetric alternatives.
 
-Qualcomm's naming follows Chapter 17's WxAy notation with one twist: **A16** means 16-bit *integer* activations. W8A16 keeps INT8 weights and UINT16 activations, the asymmetric counterpart of the symmetric INT16 that TFLite's 16×8 mode uses (Chapter 9), and W4A16 combines 4-bit weights with 16-bit integer activations. A UINT16 grid has 257 times as many steps per tensor as UINT8 and runs at a lower arithmetic rate, which is why Chapter 23's NPU walkthrough chose 16-bit activations to carry transformer outlier channels and kept INT8 for layers that tolerate it. Mixed precision on this target therefore means choosing, per tensor, among UINT8 and UINT16 activations and INT4, INT8 and, on selected SoCs, INT16 weights, with FP16 for the rare operator that needs it. Every boundary between precisions costs a conversion operator (Chapter 11), so the profile decides whether a promotion pays.
+Qualcomm's naming follows Chapter 17's WxAy notation with one twist: **A16** means 16-bit *integer* activations. W8A16 keeps INT8 weights and UINT16 activations, the asymmetric counterpart of the symmetric INT16 that TFLite's 16×8 mode uses (Chapter 9), and W4A16 combines 4-bit weights with 16-bit integer activations. A UINT16 grid has 257 times as many steps per tensor as UINT8 and runs at a lower arithmetic rate, which is why Chapter 24's NPU walkthrough chose 16-bit activations to carry transformer outlier channels and kept INT8 for layers that tolerate it. Mixed precision on this target therefore means choosing, per tensor, among UINT8 and UINT16 activations and INT4, INT8 and, on selected SoCs, INT16 weights, with FP16 for the rare operator that needs it. Every boundary between precisions costs a conversion operator (Chapter 11), so the profile decides whether a promotion pays.
 
 ## Producing Encodings with AIMET
 
@@ -112,7 +112,7 @@ The quantization scheme chooses the observer of Chapter 12. AIMET's names come f
 
 AIMET implements the PTQ techniques of Chapter 13 as functions that act on the model or the QuantSim. **Cross-layer equalization** (`aimet_torch.cross_layer_equalization.equalize_model(model, input_shapes=None, dummy_input=None)`) folds batch norms, rescales consecutive layers in place and absorbs high biases; it needs no data and helps CNNs with depthwise convolutions most. **AdaRound** (`Adaround.apply_adaround` with `AdaroundParameters(data_loader, num_batches, default_num_iterations)`) learns the rounding direction of each weight against the layer's output on calibration data, and writes the resulting parameter encodings to disk; its default parameter bit width is 4, so pass `default_param_bw=8` for an INT8 model. **Sequential MSE** (`aimet_torch.seq_mse.apply_seq_mse(sim, data_loader, num_candidates=20)`) searches each layer's weight-scale candidates for the one that minimizes the layer's output error, using inputs produced by the already-quantized preceding layers; it is cheaper than AdaRound and is the default weight technique in Qualcomm's LLM recipes. **QAT** trains `sim.model` directly, since the fake-quant nodes pass gradients through the straight-through estimator of Chapter 14.
 
-The order follows the escalation ladder of Chapter 23: fold and equalize the float model, build the QuantSim with the target configuration, set weight encodings with Sequential MSE or AdaRound, calibrate activations, evaluate, and fine-tune only if the gap persists. Listing 24.1 implements the PTQ part for a CNN targeting Snapdragon 8 Gen 3.
+The order follows the escalation ladder of Chapter 24: fold and equalize the float model, build the QuantSim with the target configuration, set weight encodings with Sequential MSE or AdaRound, calibrate activations, evaluate, and fine-tune only if the gap persists. Listing 25.1 implements the PTQ part for a CNN targeting Snapdragon 8 Gen 3.
 
 ```python
 import itertools, torch
@@ -142,7 +142,7 @@ sim.onnx.export(args=(dummy,), f="export/net.onnx", input_names=["image"],
                 output_names=["logits"], encoding_version="1.0.0")
 ```
 
-*Listing 24.1 — AIMET PTQ for an HTP V75 target: CLE, a QuantSim with the target configuration, Sequential MSE weight encodings, activation calibration and ONNX export with encodings. Full code: `code/ch24/aimet_ptq.py`.*
+*Listing 25.1 — AIMET PTQ for an HTP V75 target: CLE, a QuantSim with the target configuration, Sequential MSE weight encodings, activation calibration and ONNX export with encodings. Full code: `code/ch25/aimet_ptq.py`.*
 
 The export writes the ONNX graph and its encodings; the older `sim.export(path, filename_prefix, dummy_input)` is deprecated in favour of `sim.onnx.export`. The QuantSim accuracy printed before export is the "simulated" leg of Chapter 16's three-way comparison, and the deployment must later be checked against it.
 
@@ -152,13 +152,13 @@ When the simulated accuracy falls short, localize before escalating. Chapter 16'
 
 ### Block-Wise INT4 Weights: LPBQ
 
-Chapter 20 showed that per-channel INT4 is too coarse for transformer weight rows and that group-wise scales fix it. The HTP kernels, however, are built for per-channel weight scales. Qualcomm's **low-power blockwise quantization (LPBQ)** bridges the two, as Chapter 23 outlined. Each block of \\(B\\) input elements in an output row gets its own scale, and LPBQ constrains that scale to a small integer multiple of one floating-point per-channel scale:
+Chapter 20 showed that per-channel INT4 is too coarse for transformer weight rows and that group-wise scales fix it. The HTP kernels, however, are built for per-channel weight scales. Qualcomm's **low-power blockwise quantization (LPBQ)** bridges the two, as Chapter 24 outlined. Each block of \\(B\\) input elements in an output row gets its own scale, and LPBQ constrains that scale to a small integer multiple of one floating-point per-channel scale:
 
 \\[ S_{n,j} = s_{n,j}\, \sigma_n, \qquad s_{n,j} \in \{1, 2, \dots\}, \\]
 
 where \\(\sigma_n\\) is the per-channel scale of output row \\(n\\), \\(s_{n,j}\\) the small unsigned integer scale of block \\(j\\), \\(b\\) the stored weight bit width (4) and \\(b_d\\) the "decompressed" bit width (8). Multiplying a 4-bit code by \\(s_{n,j}\\) yields a code on the 8-bit grid of scale \\(\sigma_n\\); for the product to stay on that grid, \\(s_{n,j}\\) is at most \\(2^{b_d - b} = 16\\), and the block with the largest range sets \\(\sigma_n\\). The kernel therefore expands the INT4 block to INT8 with an integer multiply and runs the existing per-channel INT8 datapath. The storage cost is one small integer per block plus one float per row, close to the group-wise metadata of Chapter 5.
 
-Listing 24.2 configures LPBQ on every linear layer of a decoder model with blocks of 64 inputs, 16-bit activations and the V81 configuration, then sets weight encodings with Sequential MSE.
+Listing 25.2 configures LPBQ on every linear layer of a decoder model with blocks of 64 inputs, 16-bit activations and the V81 configuration, then sets weight encodings with Sequential MSE.
 
 ```python
 import torch
@@ -182,9 +182,9 @@ sim.onnx.export(args=dummy_inputs, f="export/decoder.onnx",
                 encoding_version="1.0.0")           # LPBQ needs >= 1.0.0
 ```
 
-*Listing 24.2 — LPBQ INT4 weights with INT16 activations for a decoder model. `block_grouping=-1` groups all blocks of a row under one per-channel scale. Full code: `code/ch24/aimet_lpbq.py`.*
+*Listing 25.2 — LPBQ INT4 weights with INT16 activations for a decoder model. `block_grouping=-1` groups all blocks of a row under one per-channel scale. Full code: `code/ch25/aimet_lpbq.py`.*
 
-The block size must divide the input dimension, blocks span input channels only, and blockwise quantizers apply to weights only. Exclude the LM head and the embedding from the INT4 configuration when Chapter 23's budget keeps them at INT8; the function can be called several times with different module lists and settings.
+The block size must divide the input dimension, blocks span input channels only, and blockwise quantizers apply to weights only. Exclude the LM head and the embedding from the INT4 configuration when Chapter 24's budget keeps them at INT8; the function can be called several times with different module lists and settings.
 
 ### The Encodings File
 
@@ -212,7 +212,7 @@ Exporters differ in how they write the offset of a symmetric 8-bit weight. QNN's
 | `enc_type` | Granularity | `PER_CHANNEL` or `LPBQ` for weights the kernel expects per-channel |
 | `min`, `max` (0.6.1) | Range the scale covers | A wide range with typical values near zero indicates Resolution Collapse |
 
-*Table 24.3 — Encodings fields and what to check in each.*
+*Table 25.3 — Encodings fields and what to check in each.*
 
 Reading the file is the fastest accuracy triage on this stack. A symmetric encoding on a ReLU output wastes half the codes (Chapter 4); a scale that jumps by an order of magnitude between adjacent layers marks an outlier range that stretches the grid, **Resolution Collapse**; and a tensor present in the deployed graph but missing from the file will be calibrated by the quantizer from whatever input list it receives, which is where a **Graph Mismatch** most often hides.
 
@@ -292,7 +292,7 @@ adb shell "cd /data/local/tmp/net && export LD_LIBRARY_PATH=. ADSP_LIBRARY_PATH=
 adb pull /data/local/tmp/net/out device_out/
 ```
 
-Each inference writes `Result_<i>/<tensor>.raw` files, dequantized to FP32 by default. Running the same input list through the simulated model gives the comparison of Chapter 16, step 3; Listing 24.4 in Section 'The Simulation-to-Device Gap' computes it. A host-side run adds a cheap reference point: the CPU backend executes the float DLC on the x86 workstation, so a wrong output there implicates the conversion, before any HTP numerics are involved.
+Each inference writes `Result_<i>/<tensor>.raw` files, dequantized to FP32 by default. Running the same input list through the simulated model gives the comparison of Chapter 16, step 3; Listing 25.4 in Section 'The Simulation-to-Device Gap' computes it. A host-side run adds a cheap reference point: the CPU backend executes the float DLC on the x86 workstation, so a wrong output there implicates the conversion, before any HTP numerics are involved.
 
 ```bash
 qnn-net-run --backend $QAIRT_SDK_ROOT/lib/x86_64-linux-clang/libQnnCpu.so \
@@ -309,7 +309,7 @@ Three higher-level runtimes save that integration work. LiteRT's Qualcomm AI Eng
 
 ### Qualcomm AI Hub
 
-Qualcomm AI Hub runs the conversion, quantization, compilation and measurement steps as hosted jobs against real devices. Install the client with `pip install qai-hub` and configure an API token once with `qai-hub configure`. A compile job converts a PyTorch (`torch.export`) or ONNX model for a target runtime (`--target_runtime` of `qnn_dlc`, `onnx` or `tflite`, now produced through LiteRT); a quantize job calibrates an ONNX model to INT8 weights and INT8 or INT16 activations; a link job combines compiled graphs into one weight-shared context binary; and an inference job runs inputs on a farm device and, with `profile=True`, returns per-operator timing and placement. Listing 24.3 runs the full loop.
+Qualcomm AI Hub runs the conversion, quantization, compilation and measurement steps as hosted jobs against real devices. Install the client with `pip install qai-hub` and configure an API token once with `qai-hub configure`. A compile job converts a PyTorch (`torch.export`) or ONNX model for a target runtime (`--target_runtime` of `qnn_dlc`, `onnx` or `tflite`, now produced through LiteRT); a quantize job calibrates an ONNX model to INT8 weights and INT8 or INT16 activations; a link job combines compiled graphs into one weight-shared context binary; and an inference job runs inputs on a farm device and, with `profile=True`, returns per-operator timing and placement. Listing 25.3 runs the full loop.
 
 ```python
 import numpy as np, torch, qai_hub as hub
@@ -333,7 +333,7 @@ outputs = run.download_output_data()
 profile = run.download_profile()                         # per-op time, unit
 ```
 
-*Listing 24.3 — AI Hub compile, quantize, compile-to-DLC and profiled inference. The current documentation also shows the same calls as methods of `hub.Client()`. Full code: `code/ch24/ai_hub_loop.py`.*
+*Listing 25.3 — AI Hub compile, quantize, compile-to-DLC and profiled inference. The current documentation also shows the same calls as methods of `hub.Client()`. Full code: `code/ch25/ai_hub_loop.py`.*
 
 AI Hub's interface moves quickly, and several older idioms are gone. The `--quantize_full_type` compile option gave way to the quantize job; the `qnn_context_binary` target runtime was removed in favour of DLC compilation followed by a link job (`submit_compile_and_link_jobs`); `submit_profile_job` is deprecated because inference jobs now profile; and TorchScript inputs are deprecated in favour of `torch.export` programs. Check the release notes before reusing older scripts. The quantize job is the converter-only PTQ path run as a service, with additional passes available as configuration objects: Sequential MSE, AdaScale (a learned optimization of LLM weight scales on a dataset) and, for LLMs, SpinQuant rotations; it serves model selection and baselines well, and AIMET remains the tool when a model needs per-layer control or QAT. A compiled DLC or binary downloads with `download_target_model` and deploys through `qnn-net-run`, the QNN API or the runtimes of Section 'Application Integration'. Compile jobs also accept an AIMET export directory, the ONNX model with its encodings, which puts AIMET's encodings on AI Hub's devices without a local SDK.
 
@@ -343,11 +343,11 @@ AI Hub's interface moves quickly, and several older idioms are gone. The `--quan
 
 An LLM on the HTP is a set of static graphs. The compiler needs fixed shapes, so Qualcomm's flow exports at least two graphs per model: a prefill graph that consumes a fixed chunk of prompt tokens (for example 128) and a decode graph that consumes one token, both against a KV cache of fixed maximum context length, with masks marking the valid positions. Weight sharing lets both graphs read one copy of the weights. Large models are further split into several parts, each a context binary holding a range of decoder layers, and Genie chains the parts. Chapter 22's cache formula sets the KV footprint: for the running Llama-style 8B model with 8 KV heads, an INT8 cache costs \\(2 \times 32 \times 8 \times 128 = 65{,}536\\) bytes per token, 256 MiB at 4,096 tokens, which lives in DDR and is updated in place by the decode graph.
 
-The quantization scheme is Chapter 23's: LPBQ INT4 weights (block 64 in Qualcomm's published recipes) for the decoder projections, INT8 per-channel weights for the LM head, UINT16 activations for most tensors, and an 8-bit KV cache. AI Hub exposes this choice for LLMs through a configuration object (`ConfigureLLM` with `kv_cache_type`, `backbone_weight_type` and `lm_head_weight_type`, where the weight types include `INT4_LPBQ64`, `INT8` and `INT16`), and AIMET reproduces it with Listing 24.2. The rotations of Chapter 18 fit the static envelope only when they fold into the weights; SpinQuant's R1 rotation does, which is why AI Hub offers it, while online Hadamard rotations need operators inside the graph.
+The quantization scheme is Chapter 24's: LPBQ INT4 weights (block 64 in Qualcomm's published recipes) for the decoder projections, INT8 per-channel weights for the LM head, UINT16 activations for most tensors, and an 8-bit KV cache. AI Hub exposes this choice for LLMs through a configuration object (`ConfigureLLM` with `kv_cache_type`, `backbone_weight_type` and `lm_head_weight_type`, where the weight types include `INT4_LPBQ64`, `INT8` and `INT16`), and AIMET reproduces it with Listing 25.2. The rotations of Chapter 18 fit the static envelope only when they fold into the weights; SpinQuant's R1 rotation does, which is why AI Hub offers it, while online Hadamard rotations need operators inside the graph.
 
 ### Why Decode Is Bandwidth-Bound Here
 
-VTCM holds tiles, and an 8B model's weights stream from DDR on every decode step. Chapter 1's decode-bandwidth arithmetic applies directly: Chapter 23 computed 4.12 GB of weight reads per token for this scheme, a lower bound of 68.7 ms per token at an illustrative 60 GB/s. Prefill is different, because a 128-token chunk reuses each weight tile 128 times. One projection in the prefill graph illustrates the tiling: \\(X\\) is \\([128, 4096]\\) at 16 bits, 1 MiB; \\(W\\) is \\([4096, 4096]\\) at 4 bits, 8 MiB; and \\(Y\\) is \\([128, 4096]\\) at 16 bits, 1 MiB. The weight alone fills an 8 MiB VTCM, so the compiler streams \\(W\\) in column tiles: with 256 output columns per tile, each tile holds \\(4096 \times 256 \times 0.5\\) bytes = 512 KiB of weights, \\(X\\) stays resident at 1 MiB, the partial output is \\(128 \times 256 \times 4\\) bytes = 128 KiB of INT32 accumulators, and 16 tiles cover the layer. Double-buffering the weight tiles fits in under 2.5 MiB. A smaller VTCM budget, set by `vtcm_mb` or taken by a concurrent model, forces smaller tiles and re-reads of \\(X\\), and the profile shows the operator's time rising while its arithmetic is unchanged.
+VTCM holds tiles, and an 8B model's weights stream from DDR on every decode step. Chapter 1's decode-bandwidth arithmetic applies directly: Chapter 24 computed 4.12 GB of weight reads per token for this scheme, a lower bound of 68.7 ms per token at an illustrative 60 GB/s. Prefill is different, because a 128-token chunk reuses each weight tile 128 times. One projection in the prefill graph illustrates the tiling: \\(X\\) is \\([128, 4096]\\) at 16 bits, 1 MiB; \\(W\\) is \\([4096, 4096]\\) at 4 bits, 8 MiB; and \\(Y\\) is \\([128, 4096]\\) at 16 bits, 1 MiB. The weight alone fills an 8 MiB VTCM, so the compiler streams \\(W\\) in column tiles: with 256 output columns per tile, each tile holds \\(4096 \times 256 \times 0.5\\) bytes = 512 KiB of weights, \\(X\\) stays resident at 1 MiB, the partial output is \\(128 \times 256 \times 4\\) bytes = 128 KiB of INT32 accumulators, and 16 tiles cover the layer. Double-buffering the weight tiles fits in under 2.5 MiB. A smaller VTCM budget, set by `vtcm_mb` or taken by a concurrent model, forces smaller tiles and re-reads of \\(X\\), and the profile shows the operator's time rising while its arithmetic is unchanged.
 
 The 4-bit weights must also expand on chip. LPBQ's integer block scales make the expansion an integer multiply into the INT8 grid inside the kernel, so the bandwidth saving survives; a scheme the kernel cannot expand in place would show **Dequantization Overhead** (Chapter 20), an operator whose time falls short of the bandwidth bound.
 
@@ -385,7 +385,7 @@ Read the per-operator table against the expected graph, as Chapter 16's step 2 p
 
 ### The Simulation-to-Device Gap
 
-Chapter 16's three-way comparison splits accuracy loss into quantization error, the float-versus-QuantSim gap, and implementation error, the QuantSim-versus-device gap. On this stack the second gap has specific sources. QuantSim computes in FP32 with fake quantization, while the HTP applies fixed-point requantization (Chapter 9), integer approximations of nonlinear operators and its own fusions, so small differences per layer are expected and compound with depth. Large differences mean the device computed a different graph: encodings that failed to apply, a tensor calibrated by the quantizer because the encodings file named it differently, a fusion the simulation lacked, or an input in a different layout or range. Listing 24.4 compares the device outputs with QuantSim outputs for the same inputs, per output tensor.
+Chapter 16's three-way comparison splits accuracy loss into quantization error, the float-versus-QuantSim gap, and implementation error, the QuantSim-versus-device gap. On this stack the second gap has specific sources. QuantSim computes in FP32 with fake quantization, while the HTP applies fixed-point requantization (Chapter 9), integer approximations of nonlinear operators and its own fusions, so small differences per layer are expected and compound with depth. Large differences mean the device computed a different graph: encodings that failed to apply, a tensor calibrated by the quantizer because the encodings file named it differently, a fusion the simulation lacked, or an input in a different layout or range. Listing 25.4 compares the device outputs with QuantSim outputs for the same inputs, per output tensor.
 
 ```python
 import numpy as np, pathlib
@@ -406,13 +406,13 @@ def compare(sim_dir, dev_dir, shapes, floor_db=30.0):
             print(f"{run.name} {name}: SQNR {s:5.1f} dB{flag}")
 ```
 
-*Listing 24.4 — Per-output SQNR between QuantSim and on-device outputs. The 30 dB floor is illustrative; calibrate it on a model known to deploy correctly. Full code: `code/ch24/compare_device_sim.py`.*
+*Listing 25.4 — Per-output SQNR between QuantSim and on-device outputs. The 30 dB floor is illustrative; calibrate it on a model known to deploy correctly. Full code: `code/ch25/compare_device_sim.py`.*
 
 When the outputs disagree, localize inside the graph. `qairt-accuracy-debugger` (formerly `qnn-accuracy-debugger`) runs the framework model and the converted model on the same inputs, dumps intermediate tensors from both, and reports per-layer error, which is Chapter 16's per-layer SQNR diffing applied across the simulation-to-device boundary. The first layer whose error jumps is where the device stopped computing what the simulation promised.
 
 ### Symptoms and Patterns
 
-The common on-device symptoms map onto Chapter 16's canonical patterns. Table 24.4 lists them with the check that confirms each and the stack-specific remedy.
+The common on-device symptoms map onto Chapter 16's canonical patterns. Table 25.4 lists them with the check that confirms each and the stack-specific remedy.
 
 | Symptom | Pattern | Confirm | Remedy |
 |---|---|---|---|
@@ -426,7 +426,7 @@ The common on-device symptoms map onto Chapter 16's canonical patterns. Table 24
 | Accuracy degrades in the field | Calibration Drift | Ranges observed on production inputs versus encodings | Recalibrate on production-like data |
 | Rare huge errors in a custom op | Numerical Overflow | Recompute the op with a 64-bit reference | Widen intermediates in the kernel |
 
-*Table 24.4 — On-device symptoms on the Hexagon stack, their canonical patterns, the confirming check and the remedy.*
+*Table 25.4 — On-device symptoms on the Hexagon stack, their canonical patterns, the confirming check and the remedy.*
 
 The first two rows need more than a table cell: one gets a worked example and the other a triage order.
 
@@ -438,7 +438,7 @@ The first two rows need more than a table cell: one gets a worked example and th
 
 A Snapdragon deployment produces one binary per Hexagon architecture, and the release process has to treat them as separate artifacts. Compile per architecture in CI from the same DLC and record the SDK version, the `dsp_arch`, SoC model and VTCM budget with each binary. Pin the on-device runtime libraries to the SDK release that compiled the binaries, and recompile when either changes. Apps distributed through Google Play can let LiteRT's AI Packs or a runtime check pick the binary for the device; others ship a small table from SoC to binary and a fallback, the GPU or CPU path, for unsupported SoCs.
 
-The runtime configuration also belongs in the release. Choose the performance profile for the product, `burst` for short interactive bursts and `sustained_high_performance` or `balanced` for continuous work, and validate latency under thermal load. Allocate input and output buffers once and reuse them; use shared DMA-BUF buffers to hand camera frames to the NPU without copies. When several models share the NPU, assign context priorities through the backend configuration so a background model yields to the interactive one, and budget VTCM between them, because each model's tiling assumed its own budget. Keep a QuantSim reference and a fixed device test set for every model version, and rerun the Listing 24.4 comparison and the accuracy suite on every SDK upgrade, since compiler changes alter fusions and tiling.
+The runtime configuration also belongs in the release. Choose the performance profile for the product, `burst` for short interactive bursts and `sustained_high_performance` or `balanced` for continuous work, and validate latency under thermal load. Allocate input and output buffers once and reuse them; use shared DMA-BUF buffers to hand camera frames to the NPU without copies. When several models share the NPU, assign context priorities through the backend configuration so a background model yields to the interactive one, and budget VTCM between them, because each model's tiling assumed its own budget. Keep a QuantSim reference and a fixed device test set for every model version, and rerun the Listing 25.4 comparison and the accuracy suite on every SDK upgrade, since compiler changes alter fusions and tiling.
 
 The following checklist consolidates the deployment gates for a Snapdragon target.
 
@@ -448,8 +448,8 @@ The following checklist consolidates the deployment gates for a Snapdragon targe
 4. The encodings file covers every quantized tensor of the converted DLC, with no names left to default calibration.
 5. Preprocessing is folded into the graph or reproduced exactly in the application.
 6. The profile shows zero CPU operators and no unintended precision conversions.
-7. Device outputs match QuantSim within the floor calibrated for the model (Listing 24.4).
-8. Accuracy on the device test set is within the budget of Chapter 23; LLMs are measured for time to first token and decode tokens per second over realistic lengths.
+7. Device outputs match QuantSim within the floor calibrated for the model (Listing 25.4).
+8. Accuracy on the device test set is within the budget of Chapter 24; LLMs are measured for time to first token and decode tokens per second over realistic lengths.
 9. Binaries, runtime libraries and SDK version are recorded together per architecture.
 
 ## Summary
@@ -458,7 +458,7 @@ Qualcomm's stack splits deployment into a quantization half and a compilation ha
 
 The hardware explains the scheme. The Hexagon NPU runs static integer graphs whose tiles stream through VTCM, with matrix work on HMX and everything else on HVX. Its kernels expect symmetric per-channel weights and asymmetric per-tensor activations; A16 means 16-bit integer activations; and INT4 weights reach the per-channel datapath through LPBQ's integer block scales. LLM decode is bound by DDR bandwidth, prefill by arithmetic and tiling, and operators outside the backend's envelope fall back to the CPU at a cost the profile exposes.
 
-Diagnosis follows Chapter 16 with stack-specific tools. The encodings file shows Resolution Collapse and wrong symmetry at a glance; `qnn-net-run` with detailed profiling and `qnn-profile-viewer` show Silent Fallback and Fusion Loss; comparing device outputs with QuantSim, and localizing with `qairt-accuracy-debugger`, separates implementation error from quantization error; and the input encoding catches the preprocessing mismatch behind many "the model is broken on device" reports. Chapter 25 follows the same path on NVIDIA GPUs, where the target executes FP8 and FP4 as well as INT8 and the compiler is TensorRT.
+Diagnosis follows Chapter 16 with stack-specific tools. The encodings file shows Resolution Collapse and wrong symmetry at a glance; `qnn-net-run` with detailed profiling and `qnn-profile-viewer` show Silent Fallback and Fusion Loss; comparing device outputs with QuantSim, and localizing with `qairt-accuracy-debugger`, separates implementation error from quantization error; and the input encoding catches the preprocessing mismatch behind many "the model is broken on device" reports. Chapter 26 follows the same path on NVIDIA GPUs, where the target executes FP8 and FP4 as well as INT8 and the compiler is TensorRT.
 
 ## Further Reading
 

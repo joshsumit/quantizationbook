@@ -1,4 +1,4 @@
-# Code notes, writer d (Chapters 17–23 and Appendix B)
+# Code notes, writer d (Chapters 17–24 and Appendix B)
 
 All files were run with `python3 <file>` (numpy 2.5, torch 2.10 CPU) and exit 0 with every assert passing. The C file was built with `gcc -std=c11 -Wall -Wextra -O2` and produced no warnings. Runtimes were measured on an 8-core machine under load from other jobs.
 
@@ -16,7 +16,7 @@ All files were run with `python3 <file>` (numpy 2.5, torch 2.10 CPU) and exit 0 
 | code/ch21/awq_search.py | runs | 0.4 s |
 | code/ch22/kv_size.py | runs | < 0.1 s |
 | code/ch22/kv_quant_write.py | runs | 0.2 s |
-| code/ch23/logit_agreement.py | runs | 2.9 s |
+| code/ch24/logit_agreement.py | runs | 2.9 s |
 | code/appB/int8_classifier.py | runs | 0.3 s |
 | code/appB/awq_vs_rtn_qproj.py | runs | 20–30 s (the 4096 × 4096 alpha search; close to the limit when the machine is busy) |
 | code/appB/fp8_kv_head.py | runs | 5 s |

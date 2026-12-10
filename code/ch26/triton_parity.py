@@ -1,4 +1,4 @@
-"""Chapter 25, Listing 25.5: parity between a local TensorRT engine and the same engine on Triton.
+"""Chapter 26, Listing 26.5: parity between a local TensorRT engine and the same engine on Triton.
 
 `triton_parity` is the listing: run preprocessed inputs through the engine locally (Listing
 25.4) and through Triton over HTTP, then compare the maximum absolute difference and the top-1
@@ -19,7 +19,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from run_engine import run_engine                       # Listing 25.4  # noqa: E402
+from run_engine import run_engine                       # Listing 26.4  # noqa: E402
 
 CHAPTER_CONFIG = """\
 name: "resnet50_int8"
@@ -78,7 +78,7 @@ def parity_stats(local, served):
 
 
 def triton_parity(plan_path, model_name, x, url="localhost:8000", tol=1e-5):
-    """x: float32 array [N, 3, 224, 224] preprocessed with PREPROCESS (Listing 25.1)."""
+    """x: float32 array [N, 3, 224, 224] preprocessed with PREPROCESS (Listing 26.1)."""
     import tritonclient.http as httpclient
     local = run_engine(plan_path, {"input": torch.from_numpy(x).cuda()})["output"].cpu().numpy()
     client = httpclient.InferenceServerClient(url)

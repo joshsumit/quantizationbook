@@ -123,7 +123,7 @@ In **full-integer execution**, both weights and activations are quantized, and t
 | Full-integer | Weights and activations | INT8 (or FP8) multiply, wide accumulation | Compute-bound layers, prefill, CNNs on NPUs; lower energy | Activation ranges must be chosen; conversions between layers |
 | KV-cache quantization | Keys and values | Usually converted back before attention math | Long-context and large-batch decode; more requests per GPU | Attention accuracy at long context |
 
-The table summarises the three choices. They combine freely: a large-model deployment can run 4-bit weight-only linear layers with an 8-bit KV cache, while a mobile vision model typically runs every convolution in full INT8. Which combination is right depends on where the workload sits on the roofline and on how much accuracy the application can give up, and Chapter 23 turns that dependency into a decision procedure.
+The table summarises the three choices. They combine freely: a large-model deployment can run 4-bit weight-only linear layers with an 8-bit KV cache, while a mobile vision model typically runs every convolution in full INT8. Which combination is right depends on where the workload sits on the roofline and on how much accuracy the application can give up, and Chapter 24 turns that dependency into a decision procedure.
 
 ## The Accuracy Cost
 
