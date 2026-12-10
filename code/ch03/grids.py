@@ -1,4 +1,4 @@
-"""Chapter 3, Listing 3.1 -- uniform and logarithmic grids, nearest-level snapping.
+"""Chapter 3, Listing 3.1 -- uniform/log grids and nearest-level snapping.
 
 Builds endpoint-aligned uniform grids and a power-of-two grid, and quantizes
 values onto any sorted grid by brute-force nearest-level search with
@@ -35,6 +35,7 @@ def main():
     # Listing 3.1 demo.
     g = uniform_grid(-1.0, 1.0, 4)
     codes, levels = snap(np.array([0.0, 0.31, 1.5]), g)
+    # 0.0 ties between levels; argmin keeps the lower code.
     print("4-bit grid on [-1, 1]:", np.round(g, 4))
     print("codes", codes, "-> levels", np.round(levels, 4))
     assert codes.tolist() == [7, 10, 15]
@@ -62,10 +63,11 @@ def main():
     # The 3-bit logarithmic grid of Figure 3.3.
     lg = log2_grid(3)
     print("\n3-bit log grid:", lg)
-    assert np.array_equal(lg, [0, 1 / 64, 1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1])
+    expected = [0, 1 / 64, 1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1]
+    assert np.array_equal(lg, expected)
     assert snap(np.array([0.2, 0.7]), lg)[1].tolist() == [0.25, 0.5]
 
-    # Running example [-2.3, 5.1]: 2.3 / step = 79.26, so zero is not on the grid.
+    # Running example [-2.3, 5.1]: -r_min / step = 79.26.
     s = step_size(-2.3, 5.1, 8)
     print(f"\n[-2.3, 5.1] 8-bit step {s:.7f}, -r_min/step = {2.3 / s:.2f}")
     assert round(s, 7) == 0.0290196

@@ -20,7 +20,8 @@ def decode_fp32(x: float):
     if exp_field == 0xFF:                       # infinity or NaN
         kind = "nan" if mantissa else "inf"
         value = float("nan") if mantissa else (-1) ** sign * float("inf")
-    elif exp_field == 0:                        # zero or subnormal: no implicit 1
+    elif exp_field == 0:
+        # Zero or subnormal: no implicit 1.
         kind = "subnormal" if mantissa else "zero"
         value = (-1) ** sign * (mantissa / 2**23) * 2.0 ** -126
     else:                                       # normal: implicit leading 1
@@ -55,11 +56,16 @@ def decode_bits(bits: int, exp_bits: int, mant_bits: int):
 
 
 # Field widths (exponent, mantissa) of the formats in the Chapter 2 table.
-FORMATS = {"FP32": (8, 23), "TF32": (8, 10), "FP16": (5, 10), "BF16": (8, 7)}
+FORMATS = {
+    "FP32": (8, 23),
+    "TF32": (8, 10),
+    "FP16": (5, 10),
+    "BF16": (8, 7),
+}
 
 
 def format_limits(exp_bits: int, mant_bits: int):
-    """Largest finite, smallest normal, smallest subnormal, ULP at 1.0, digits."""
+    """Return max finite, minimum values, ULP at 1.0 and decimal digits."""
     bias = 2 ** (exp_bits - 1) - 1
     largest = (2 - 2.0 ** -mant_bits) * 2.0 ** bias
     smallest_normal = 2.0 ** (1 - bias)
@@ -89,7 +95,8 @@ def main():
     assert r == ("0x40200000", 0, 128, 2097152, "normal", 2.5)
     r = decode_fp32(0.1)
     print(r)
-    assert r == ("0x3DCCCCCD", 0, 123, 5033165, "normal", 0.10000000149011612)
+    assert r == ("0x3DCCCCCD", 0, 123, 5033165, "normal",
+                 0.10000000149011612)
     r = decode_fp32(1e-40)
     print(r)
     assert r[:5] == ("0x000116C2", 0, 0, 71362, "subnormal")
@@ -108,17 +115,20 @@ def main():
         assert decode_bits(bits, 8, 23)[4] == decode_fp32(x)[5]
 
     # Format table rows derived from field widths.
-    print("\nformat  largest      min normal   min subnormal  ULP@1      digits")
+    print("\nformat  max finite  min normal  min subnormal  ULP@1  digits")
     for name, (e, m) in FORMATS.items():
         big, nmin, smin, ulp, dig = format_limits(e, m)
-        print(f"{name:6s}  {big:.3e}  {nmin:.3e}    {smin:.3e}      {ulp:.2e}   {dig:.1f}")
+        smin_text = "—" if name == "TF32" else f"{smin:.3e}"
+        print(f"{name:6s}  {big:.3e}  {nmin:.3e}    "
+              f"{smin_text:>9s}      {ulp:.2e}   {dig:.1f}")
     assert format_limits(5, 10)[0] == 65504.0
     assert f"{format_limits(5, 10)[1]:.2e}" == "6.10e-05"
     assert f"{format_limits(5, 10)[2]:.2e}" == "5.96e-08"
     assert f"{format_limits(8, 7)[0]:.2e}" == "3.39e+38"
     assert f"{format_limits(8, 7)[2]:.1e}" == "9.2e-41"
     assert f"{format_limits(8, 23)[0]:.2e}" == "3.40e+38"
-    assert [round(format_limits(*FORMATS[f])[4], 1) for f in FORMATS] == [7.2, 3.3, 3.3, 2.4]
+    digits = [round(format_limits(*FORMATS[name])[4], 1) for name in FORMATS]
+    assert digits == [7.2, 3.3, 3.3, 2.4]
 
     # FP16 decode of real bit patterns, and the overflow boundary at 65,520.
     assert decode_bits(fp16_bits(65504.0), 5, 10)[4] == 65504.0

@@ -14,7 +14,7 @@ def round_rne(x):
 
 
 def round_half_away(x):
-    return np.sign(x) * np.floor(np.abs(x) + 0.5)      # round half away from zero
+    return np.sign(x) * np.floor(np.abs(x) + 0.5)
 
 
 def round_trunc(x):
@@ -26,7 +26,7 @@ def round_floor(x):
 
 
 def round_stochastic(x, rng):
-    return np.floor(x + rng.random(np.shape(x)))       # up with probability = fraction
+    return np.floor(x + rng.random(np.shape(x)))
 
 
 def main():
@@ -40,7 +40,7 @@ def main():
                     ("floor", floor), ("stoch", stoch)]:
         print(f"{name:6s}", r)
 
-    # Columns of the Chapter 2 rounding table (array_equal ignores the sign of zero).
+    # array_equal ignores the sign of zero in the printed table.
     assert np.array_equal(rne, [-2, -2, -0.0, 0, 2, 2, 3])
     assert np.array_equal(away, [-3, -2, -1, 1, 2, 3, 3])
     assert np.array_equal(trunc, [-2, -1, -0.0, 0, 1, 2, 2])
@@ -55,10 +55,14 @@ def main():
     ties = np.arange(-8, 8) + 0.5
     bias = {
         "rne (ties)": np.mean(round_rne(ties) - ties),
-        "away (ties, |r|-|x|)": np.mean(np.abs(round_half_away(ties)) - np.abs(ties)),
+        "away (ties, |r|-|x|)": np.mean(
+            np.abs(round_half_away(ties)) - np.abs(ties)
+        ),
         "trunc (|r|-|x|)": np.mean(np.abs(round_trunc(u)) - np.abs(u)),
         "floor": np.mean(round_floor(u) - u),
-        "stochastic": np.mean(round_stochastic(u, np.random.default_rng(2)) - u),
+        "stochastic": np.mean(
+            round_stochastic(u, np.random.default_rng(2)) - u
+        ),
     }
     print()
     for name, b in bias.items():

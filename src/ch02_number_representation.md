@@ -2,11 +2,15 @@
 
 Chapter 1 showed that inference speed and energy depend on how many bits each value occupies. Before quantization can reduce those bits, it helps to know exactly what the bits encode in the formats involved. A quantized model converts between two families of number formats: floating-point formats such as FP32, FP16 and BF16, in which models are trained and in which the original values live, and integer formats such as INT8 and INT4, in which quantized values are stored and multiplied. The two families make opposite choices about how to spend their bits, and those choices explain both why quantization works and where it fails.
 
-This chapter is the book's reference for number formats. It describes fixed-point and floating-point representation, decodes the IEEE 754 bit fields including subnormals and special values, measures floating-point precision with the unit in the last place, compares the formats used in deep learning, defines the rounding modes that quantizers and runtimes use, and covers signed and unsigned integers. It ends with a short preview of 8-bit floating point. Afterwards you will be able to decode any binary floating-point value by hand, predict when FP16 overflows or BF16 loses an integer, and state the exact range of any integer type used in this book.
+Chapter 1 showed why inference benefits from narrower representations. This
+chapter explains how floating-point and integer formats encode values and
+where their range and precision limits lie. Its worked examples let you
+decode a binary float, predict FP16 overflow and state an integer type's
+range.
 
 ## Fixed Point and Floating Point
 
-A **fixed-point** number is an integer with an implicit scale. If a 16-bit integer \\(k\\) is interpreted as \\(k \cdot 2^{-8}\\), the format has 8 integer bits and 8 fractional bits, and every representable value is a multiple of \\(2^{-8} = 0.00390625\\). Hardware adds and multiplies such numbers with ordinary integer instructions, then shifts the result to restore the scale. The spacing between neighbouring values is the same everywhere, so precision is uniform in absolute terms. The cost is range: the largest value is fixed by the number of integer bits, and small values close to zero are represented with very few significant digits.
+A **fixed-point** number is an integer with an implicit scale. If a 16-bit integer \\(k\\) is interpreted as \\(k \cdot 2^{-8}\\), the format has 8 integer bits and 8 fractional bits, and every representable value is a multiple of \\(2^{-8} = 0.00390625\\). Hardware adds and multiplies such numbers with ordinary integer instructions, then shifts the result to restore the scale. The spacing between neighboring values is the same everywhere, so precision is uniform in absolute terms. The cost is range: the largest value is fixed by the number of integer bits, and small values close to zero are represented with very few significant digits.
 
 A **floating-point** number spends some of its bits on an exponent that moves the binary point. Scientific notation is the decimal version of the idea: \\(2.99792458 \times 10^{8}\\) and \\(5.3 \times 10^{-11}\\) both carry a handful of significant digits, and the exponent places them anywhere across twenty orders of magnitude. A floating-point format therefore keeps roughly the same *relative* precision at every magnitude, and its absolute spacing grows with the value. That property suits training, where gradients of order \\(10^{-6}\\) and activations of order \\(10^{2}\\) coexist in the same computation.
 
@@ -19,6 +23,8 @@ The IEEE 754 standard defines how a binary floating-point number is laid out in 
 ### Sign, Exponent and Mantissa
 
 An FP32 value occupies 32 bits divided into three fields, shown in Figure 2.1.
+
+Figure 2.3 compares the signed and unsigned ranges at both bit widths.
 
 ```text
  bit 31 30           23 22                                          0
@@ -44,7 +50,7 @@ where \\(m\\) is the mantissa field read as an unsigned integer. The factor in p
 
 Encoding 2.5 shows the fields at work. In binary, \\(2.5 = 10.1_2 = 1.01_2 \times 2^{1}\\). The sign is 0. The true exponent is 1, so the stored exponent is \\(1 + 127 = 128 = 10000000_2\\). The mantissa field holds the bits after the binary point, \\(01\\), padded with zeros to 23 bits. Packing the fields gives `0 10000000 01000000000000000000000`, or `0x40200000` in hexadecimal.
 
-Most decimal fractions have no finite binary expansion, so their encodings are rounded. The value 0.1 is \\(1.6 \times 2^{-4}\\), and \\(0.6\\) in binary is the repeating pattern \\(0.10011001\ldots_2\\). Rounded to 23 bits, the mantissa becomes `0x4CCCCD`, and the stored value is `0x3DCCCCCD`, which equals \\(0.100000001490116\ldots\\). The difference of about \\(1.5 \times 10^{-9}\\) is FP32's own rounding error at this magnitude. Floating point is already an approximation; quantization replaces one approximation with a much coarser one.
+Most decimal fractions have no finite binary expansion, so their encodings are rounded. The value 0.1 is \\(1.6 \times 2^{-4}\\), and \\(0.6\\) in binary is the repeating pattern \\(0.10011001\ldots_2\\). The true exponent is \\(e=-4\\), so the biased exponent is \\(E=123=01111011_2\\). The 23-bit mantissa integer is \\(\mathrm{round}(0.6 \times 2^{23}) = \mathrm{round}(5{,}033{,}164.8)=5{,}033{,}165=0x4CCCCD\\). Packing the sign, exponent and mantissa gives `0 01111011 1001100…1101`, or `0x3DCCCCCD`. The stored value is \\(0.100000001490116\ldots\\), about \\(1.5 \times 10^{-9}\\) above 0.1.
 
 ### Zeros, Subnormals, Infinities and NaN
 
@@ -66,7 +72,11 @@ When \\(E\\) is all ones (255 for FP32), the value is special. A zero mantissa e
 | 255 | 0 | \\(\pm\infty\\) | `0x7F800000` |
 | 255 | nonzero | NaN | `0x7FC00000` |
 
-The table summarizes the five cases; the same structure, with different field widths and biases, applies to FP16, BF16 and TF32. Listing 2.1 decodes an FP32 value into its fields and classifies it, following the table row by row.
+*Table 2.1 — The five exponent and mantissa cases in IEEE binary32.*
+
+Table 2.1 summarizes the IEEE cases; FP16 and BF16 use the same structure
+with different field widths and biases. Listing 2.1 decodes an FP32 value
+into its fields and classifies it.
 
 ```python
 import struct
@@ -79,7 +89,8 @@ def decode_fp32(x: float):
     if exp_field == 0xFF:                       # infinity or NaN
         kind = "nan" if mantissa else "inf"
         value = float("nan") if mantissa else (-1) ** sign * float("inf")
-    elif exp_field == 0:                        # zero or subnormal: no implicit 1
+    elif exp_field == 0:
+        # Zero or subnormal: no implicit 1.
         kind = "subnormal" if mantissa else "zero"
         value = (-1) ** sign * (mantissa / 2**23) * 2.0 ** -126
     else:                                       # normal: implicit leading 1
@@ -88,11 +99,13 @@ def decode_fp32(x: float):
     return f"0x{bits:08X}", sign, exp_field, mantissa, kind, value
 
 print(decode_fp32(2.5))   # ('0x40200000', 0, 128, 2097152, 'normal', 2.5)
-print(decode_fp32(0.1))   # ('0x3DCCCCCD', 0, 123, 5033165, 'normal', 0.10000000149011612)
-print(decode_fp32(1e-40)) # ('0x000116C2', 0, 0, 71362, 'subnormal', 9.99994610111476e-41)
+print(decode_fp32(0.1))   # 0x3DCCCCCD; exponent 123; mantissa 5033165
+print(decode_fp32(1e-40)) # 0x000116C2; subnormal
 ```
 
-*Listing 2.1 — Decoding the sign, exponent and mantissa fields of an FP32 value. The full file generalizes the decoder to any exponent and mantissa width (FP16, BF16, TF32). Full code: `code/ch02/fp_decode.py`.*
+*Listing 2.1 — Decoding the sign, exponent and mantissa fields of an FP32
+value. The full file generalizes the decoder to other formats. Full code:
+`code/ch02/fp_decode.py`.*
 
 ## Precision Varies with Magnitude
 
@@ -104,14 +117,14 @@ For a fixed true exponent \\(e\\), normal values lie in the window \\([2^{e}, 2^
 
 where \\(p\\) is the number of stored mantissa bits (23 for FP32). In \\([1, 2)\\) the FP32 ULP is \\(2^{-23} \approx 1.19 \times 10^{-7}\\); in \\([1024, 2048)\\) it is \\(2^{-13} \approx 1.22 \times 10^{-4}\\). The spacing doubles every time the exponent increases by one, so every window holds the same number of values while covering twice the span of the previous one.
 
-The ULP grows in proportion to the value, so the *relative* spacing is nearly constant. Rounding to nearest makes an error of at most half an ULP, which is a relative error of at most \\(u = 2^{-(p+1)}\\), called the unit roundoff: \\(2^{-24} \approx 6.0 \times 10^{-8}\\) for FP32. This is the sense in which FP32 has "about seven decimal digits": \\(24 \log_{10} 2 \approx 7.2\\). An integer grid behaves in the opposite way, with constant absolute spacing and a relative precision that degrades toward zero. Figure 2.2 contrasts the two.
+The ULP grows in proportion to the value, so the *relative* spacing is nearly constant. Every value in the window is at least \\(2^e\\), while half an ULP is \\(2^{e-p-1}\\); therefore rounding to nearest has relative error at most \\(u=2^{-(p+1)}\\), called the unit roundoff. For FP32, \\(u=2^{-24} \approx 6.0 \times 10^{-8}\\). Its 24 bits of precision are 23 stored mantissa bits plus the implicit leading 1, giving \\(24\log_{10}2 \approx 7.2\\) decimal digits. An integer grid has constant absolute spacing and relative precision that degrades toward zero. Figure 2.2 contrasts the two.
 
 ```text
 FP32 (spacing grows with magnitude):
 
   near 1.0                       near 1024
-  |.|.|.|.|.|.|.|.|.|            |....|....|....|....|
-  ULP = 2^-23                    ULP = 2^-13
+  |.|.|.|.|.|.|.|.|.|            |.......|.......|.......|
+  ULP = 2^-23                    ULP = 2^-13 (1024x wider)
 
 INT8 grid over a chosen range (constant spacing):
 
@@ -119,22 +132,66 @@ INT8 grid over a chosen range (constant spacing):
   the same step everywhere inside the range; nothing outside it
 ```
 
-*Figure 2.2 — A floating-point format adapts its spacing to the magnitude of the value; an integer grid uses one step size across a fixed range.*
+*Figure 2.2 — Floating-point spacing grows with magnitude; an integer grid
+uses one step size across its range.*
 
 ## The Floating-Point Formats of Deep Learning
 
-Deep learning uses several floating-point formats that differ only in the widths of their exponent and mantissa fields. The exponent width sets the dynamic range; the mantissa width sets the precision within each window. The table lists the properties that matter for quantization.
+Deep learning uses several floating-point formats that differ only in the widths of their exponent and mantissa fields. The exponent width sets the dynamic range; the mantissa width sets the precision within each window. Table 2.2 lists the properties that matter for quantization.
 
-| Format | Sign / exponent / mantissa bits | Bias | Largest finite value | Smallest normal | Smallest subnormal | ULP at 1.0 | Decimal digits |
-|---|---|---|---|---|---|---|---|
-| FP32 | 1 / 8 / 23 | 127 | \\(3.40 \times 10^{38}\\) | \\(1.18 \times 10^{-38}\\) | \\(1.4 \times 10^{-45}\\) | \\(2^{-23} \approx 1.2 \times 10^{-7}\\) | 7.2 |
-| TF32 | 1 / 8 / 10 | 127 | \\(3.40 \times 10^{38}\\) | \\(1.18 \times 10^{-38}\\) | — | \\(2^{-10} \approx 9.8 \times 10^{-4}\\) | 3.3 |
-| FP16 | 1 / 5 / 10 | 15 | 65,504 | \\(6.10 \times 10^{-5}\\) | \\(5.96 \times 10^{-8}\\) | \\(2^{-10} \approx 9.8 \times 10^{-4}\\) | 3.3 |
-| BF16 | 1 / 8 / 7 | 127 | \\(3.39 \times 10^{38}\\) | \\(1.18 \times 10^{-38}\\) | \\(9.2 \times 10^{-41}\\) | \\(2^{-7} = 0.0078125\\) | 2.4 |
+| Format | Sign / exponent / mantissa bits | Bias | Largest finite value |
+|---|---|---:|---:|
+| FP32 | 1 / 8 / 23 | 127 | \\(3.40 \times 10^{38}\\) |
+| TF32 | 1 / 8 / 10 | 127 | \\(3.40 \times 10^{38}\\) |
+| FP16 | 1 / 5 / 10 | 15 | 65,504 |
+| BF16 | 1 / 8 / 7 | 127 | \\(3.39 \times 10^{38}\\) |
 
-FP16 (IEEE half precision) keeps ten mantissa bits but only five exponent bits. Its largest finite value is \\((2 - 2^{-10}) \times 2^{15} = 65{,}504\\). Any result of magnitude 65,520 or more rounds to infinity, and values between 65,504 and 65,520 round down to 65,504. Activations inside large language models occasionally exceed this limit. At the other end, small gradients in training fall below the smallest subnormal and underflow to zero, which is why FP16 training uses loss scaling: it multiplies the loss by a constant so that every gradient is scaled up into the representable range, and divides the constant out before the weight update.
+*Table 2.2 — Field widths, exponent bias and largest finite value for common
+deep-learning formats.*
 
-BF16 (bfloat16) makes the opposite trade. It keeps the full eight-bit exponent of FP32, so it covers the same range and overflows only where FP32 would, but it keeps only seven mantissa bits. Its ULP at 1.0 is 1/128, and between 256 and 512 consecutive BF16 values are 2 apart. The integer 257 is exactly halfway between 256 and 258 and rounds to 256, so BF16 cannot represent every integer above 256. Converting FP32 to BF16 amounts to dropping the low 16 bits with rounding, which makes the conversion cheap and explains the format's popularity for training and inference.
+Table 2.2 shows that exponent width sets the format's range.
+
+| Format | Smallest normal | Smallest subnormal | ULP at 1.0 | Decimal digits |
+|---|---|---|---|---:|
+| FP32 | \\(1.18 \times 10^{-38}\\) | \\(1.4 \times 10^{-45}\\) | \\(2^{-23} \approx 1.2 \times 10^{-7}\\) | 7.2 |
+| TF32 | \\(1.18 \times 10^{-38}\\) | — | \\(2^{-10} \approx 9.8 \times 10^{-4}\\) | 3.3 |
+| FP16 | \\(6.10 \times 10^{-5}\\) | \\(5.96 \times 10^{-8}\\) | \\(2^{-10} \approx 9.8 \times 10^{-4}\\) | 3.3 |
+| BF16 | \\(1.18 \times 10^{-38}\\) | \\(9.2 \times 10^{-41}\\) | \\(2^{-7} = 0.0078125\\) | 2.4 |
+
+*Table 2.3 — Small-value limits and precision of the same formats.*
+
+Tables 2.2 and 2.3 compare range and precision. TF32 is an arithmetic mode,
+not a storage format.
+
+The dash for TF32's smallest subnormal means that TF32 has no stored
+subnormal value. GPU instructions can apply flush-to-zero (FTZ), which
+replaces subnormal results with zero, or denormals-are-zero (DAZ), which
+interprets subnormal inputs as zero. These policies are instruction-specific; some FP16/FP8 conversion paths can
+turn subnormal codes into zero. Check the target conversion and arithmetic
+path when small values matter.
+
+FP16 (IEEE half precision) keeps ten mantissa bits but only five exponent
+bits. Its largest finite value is \\((2 - 2^{-10}) \times 2^{15} =
+65{,}504\\). The overflow midpoint is \\((65{,}504 + 65{,}536)/2 = 65{,}520\\):
+it lies halfway between the largest finite value and the next value the format
+would have with one more exponent. Ties go to the even neighbor (see Rounding
+Modes below), so 65,520 rounds to 65,536 and overflows to infinity; values
+below the midpoint round to 65,504.
+Activations inside large language models occasionally exceed this limit. At
+the other end, small gradients in training fall below the smallest subnormal
+and underflow to zero, which is why FP16 training uses loss scaling: it
+multiplies the loss by a constant so that every gradient is scaled up into the
+representable range, and divides the constant out before the weight update.
+
+BF16 (bfloat16) makes the opposite trade. It keeps the full eight-bit exponent
+of FP32, so it covers the same range and overflows only where FP32 would, but
+it keeps only seven mantissa bits. Its ULP at 1.0 is 1/128, and between 256
+and 512 consecutive BF16 values are 2 apart. The integer 257 is exactly
+halfway between 256 and 258; ties go to the even value, so it rounds to 256
+(see Rounding Modes). BF16 therefore cannot represent every integer above
+256. Converting FP32 to BF16 drops the low 16 bits with rounding, which makes
+the conversion cheap and explains the format's popularity for training and
+inference.
 
 TF32 is an internal format of NVIDIA tensor cores and never appears in memory: FP32 inputs are rounded to a 10-bit mantissa before multiplication, products accumulate in FP32, and the result is stored as FP32. It combines the range of FP32 with the precision of FP16.
 
@@ -142,12 +199,12 @@ These formats bracket the starting point of quantization. A model trained in BF1
 
 ## Rounding Modes
 
-Every conversion to a coarser format must decide what to do with a value that falls between two representable neighbours. The rule is called the **rounding mode**, and the choice matters most for values that fall exactly halfway, called ties. The modes in common use are listed below.
+Every conversion to a coarser format must decide what to do with a value that falls between two representable neighbors. The rule is called the **rounding mode**, and the choice matters most for values that fall exactly halfway, called ties. The modes in common use are listed below.
 
-- **Round half to even (RNE)** rounds to the nearest representable value and breaks ties toward the neighbour whose last digit is even. It is the IEEE 754 default for floating-point arithmetic.
-- **Round half away from zero** rounds to the nearest value and breaks ties away from zero. It is the schoolbook rule and the behaviour of C's `round()`.
+- **Round half to even (RNE)** rounds to the nearest representable value and breaks ties toward the neighbor whose last digit is even. It is the IEEE 754 default for floating-point arithmetic.
+- **Round half away from zero** rounds to the nearest value and breaks ties away from zero. It is the schoolbook rule and the behavior of C's `round()`.
 - **Truncation (round toward zero)** discards the fractional part. It is what a C cast from float to integer does.
-- **Floor (round toward negative infinity)** always rounds down; an arithmetic right shift of a two's-complement integer behaves this way.
+- **Floor (round toward negative infinity)** always rounds down.
 - **Stochastic rounding** rounds up with probability equal to the fractional part and down otherwise, so the expected value of the result equals the input.
 
 | Input | RNE | Half away from zero | Truncation | Floor |
@@ -160,7 +217,17 @@ Every conversion to a coarser format must decide what to do with a value that fa
 | 2.5 | 2 | 3 | 2 | 2 |
 | 2.6 | 3 | 3 | 2 | 2 |
 
-The table shows how the modes differ. Off ties, RNE and half-away agree; on ties, RNE alternates between rounding up and down, so the average tie error is zero, while half-away always moves ties outward and therefore biases magnitudes upward. Truncation and floor are biased everywhere: truncation shrinks every magnitude, and floor shifts every value down by half a step on average. A biased rounding mode adds the same small error to many values, and Chapter 6 shows that correlated errors accumulate much faster in a dot product than random ones.
+*Table 2.4 — Outputs of the five rounding modes on representative values.*
+
+Table 2.4 shows how the modes differ. Away from ties, RNE and half-away
+agree; on ties, RNE alternates between rounding up and down, so the average
+tie error is zero, while half-away moves ties outward and biases magnitudes
+upward. Truncation shrinks magnitudes, and floor shifts values down by half a
+step on average. With one million uniformly distributed inputs, the companion
+code measures +0.50 mean magnitude error for half-away ties, −0.50 for
+truncation, and −0.50 mean signed error for floor. The RNE tie error is zero;
+the stochastic sample mean is within 0.01 of zero.
+Chapter 6 shows how correlated errors accumulate in a dot product.
 
 In this book \\(\mathrm{round}(\cdot)\\) means RNE unless a passage states otherwise, as recorded in Appendix C. NumPy's `np.rint`, PyTorch's `torch.round` and Python's built-in `round` all implement RNE. Ties are rare when real-valued data is divided by a scale, because the quotient almost never lands exactly on a half. They are common when an integer is divided by a power of two, as happens inside requantization, the integer conversion of a wide accumulator back to an 8-bit code, which is why runtimes that disagree on tie-breaking produce bit-different outputs (Chapter 9). Stochastic rounding appears in low-precision training, where its unbiasedness keeps small gradient updates from being rounded away (Chapter 19). Listing 2.2 implements each mode in NumPy.
 
@@ -175,13 +242,17 @@ trunc = np.trunc(x)                                 # toward zero (C cast)
 floor = np.floor(x)                                 # toward minus infinity
 
 rng   = np.random.default_rng(0)
-stoch = np.floor(x + rng.random(x.shape))           # up with probability = fraction
+stoch = np.floor(x + rng.random(x.shape))
 
 print(rne)    # [-2. -2. -0.  0.  2.  2.  3.]
 print(away)   # [-3. -2. -1.  1.  2.  3.  3.]
+print(trunc)  # [-2. -1. -0.  0.  1.  2.  2.]
+print(floor)  # [-3. -2. -1.  0.  1.  2.  2.]
+print(stoch)  # Seeded output is shown by the full program.
 ```
 
-*Listing 2.2 — The five rounding modes applied to the same inputs. Full code: `code/ch02/rounding_modes.py`.*
+*Listing 2.2 — The five rounding modes applied to the same inputs. Full code:
+`code/ch02/rounding_modes.py`.*
 
 ## Integer Formats
 
@@ -196,9 +267,25 @@ A \\(b\\)-bit integer format has \\(L = 2^{b}\\) distinct bit patterns, called *
 | INT16 | 16 | 65,536 | −32,768 | 32,767 |
 | INT32 | 32 | \\(2^{32}\\) | −2,147,483,648 | 2,147,483,647 |
 
-The table lists the integer types this book uses. Two features of the signed ranges matter later. First, the range is asymmetric: INT8 reaches −128 but only +127, so negating −128 overflows. Chapter 4 explains why symmetric quantization often avoids code −128 altogether, and Chapter 7 shows the product \\((-128) \times (-128) = 16{,}384\\) as a corner case for accumulator sizing. Second, signed and unsigned formats of the same width have the same number of codes; they differ only in which integers those codes denote.
+*Table 2.5 — Code ranges for the integer types used in this book.*
 
-Integer arithmetic has no infinity. When a two's-complement sum exceeds the maximum, the result **wraps around**: in INT8, \\(127 + 1\\) yields \\(-128\\). Some instructions **saturate** instead, clamping the result to the nearest representable extreme, so that \\(127 + 1\\) yields 127. This is the arithmetic sense of saturation, a property of integer instructions; Chapter 3 uses the same word for the clamping of values to the ends of a quantization grid. Conversion from floating point to integer is also unforgiving. In C, converting an out-of-range float to an integer type is undefined behaviour; in NumPy, casting the array `[300.0, -200.0]` to `int8` produced `[44, 56]` on the test machine, the low eight bits of each value. Quantizers therefore clamp values to the target range before casting, a step that Chapter 3 introduces as clipping.
+Table 2.5 lists the integer types used in this book. A signed \\(b\\)-bit
+two's-complement format covers \\(-2^{b-1}\\) through \\(2^{b-1}-1\\). Its
+range is asymmetric: INT8 reaches −128 but only +127, so negating −128
+overflows. Chapter 4 explains why symmetric quantization often avoids code
+−128, and Chapter 7 uses \\((-128) \times (-128)=16{,}384\\) when sizing an
+accumulator. Signed and unsigned formats of the same width have the same
+number of codes, with different integer interpretations.
+
+Integer arithmetic has no infinity. When a two's-complement sum exceeds the
+maximum, the result **wraps around**: in INT8, \\(127 + 1\\) yields \\(-128\\).
+Some instructions **saturate** instead, clamping the result to the nearest
+representable extreme, so that \\(127 + 1\\) yields 127. Conversion from
+floating point to integer is also unforgiving. In C, converting an out-of-range
+float to an integer type is undefined behavior; in NumPy, casting
+`[300.0, -200.0]` to `int8` produced `[44, 56]` on the test machine, the low
+eight bits of each value. Quantizers therefore clamp values to the target
+range before casting, a step that Chapter 3 introduces as clipping.
 
 ```text
 8-bit formats (256 codes):
@@ -210,13 +297,59 @@ Integer arithmetic has no infinity. When a two's-complement sum exceeds the maxi
   INT4   [-8] --> 0 --> [7]
 ```
 
-*Figure 2.3 — Signed and unsigned integer ranges. Both 8-bit formats have 256 codes; both 4-bit formats have 16.*
+*Figure 2.3 — Signed and unsigned integer ranges. Both 8-bit formats have
+256 codes; both 4-bit formats have 16.*
 
 ## A Preview of 8-Bit Floating Point
 
-Between the 16-bit floating-point formats and the integer formats sits 8-bit floating point (FP8). An FP8 value has a sign bit and splits its remaining seven bits between exponent and mantissa. The two standard variants are **E4M3** (four exponent bits, three mantissa bits), whose largest finite value is \\(1.75 \times 2^{8} = 448\\) because it reserves no exponent pattern for infinity (the IEEE rules of this chapter would stop at 240; Chapter 19 gives the encoding), and **E5M2** (five exponent bits, two mantissa bits), whose largest finite value is \\(1.75 \times 2^{15} = 57{,}344\\). E4M3 has more precision and E5M2 more range, the same trade-off as FP16 versus BF16 at a much smaller size.
+Between the 16-bit floating-point formats and the integer formats sits 8-bit floating point (FP8). An FP8 value has a sign bit and splits its remaining seven bits between exponent and mantissa. The E4M3FN variant departs from IEEE 754: it has no infinities and uses the all-ones exponent for finite numbers, reserving only the all-ones mantissa pattern for NaN. Its largest finite value is \\(1.75 \times 2^{8}=448\\), while an IEEE-style E4M3 would stop at 240. E5M2 follows the IEEE special-exponent rule, so its largest finite value is \\(1.75 \times 2^{15}=57{,}344\\). FP8 variants and their scaling recipes are covered in Chapter 19.
 
-FP8 has too little range to hold arbitrary tensors directly, so FP8 tensors also carry a scale, exactly as integer tensors do, and much of the machinery of Part I applies to them unchanged. Their grid is non-uniform, with fine spacing near zero and coarse spacing at large magnitudes, which Chapter 3 places in the broader family of non-uniform grids. Chapter 19 covers the FP8 encodings, their variants and their scaling recipes in full.
+FP8 tensors also carry a scale to cover the range of a tensor. Their grid is non-uniform, with fine spacing near zero and coarse spacing at large magnitudes, as Chapter 3 describes.
+
+Table 2.6 previews the narrow floating-point element and scale formats used
+later in the book. Chapter 19 gives their encoding details.
+
+| Format | Fields and policy | Largest finite magnitude | Chapter |
+|---|---|---:|---|
+| E2M1 (FP4) | Sign, 2 exponent, 1 mantissa; no Inf/NaN | 6 | 19 |
+| E2M3 (FP6) | Sign, 2 exponent, 3 mantissa; no Inf/NaN | 7.5 | 19 |
+| E3M2 (FP6) | Sign, 3 exponent, 2 mantissa; no Inf/NaN | 28 | 19 |
+| E4M3FN | Bias 7; no Inf; all-ones mantissa is NaN | 448 | 19 |
+| E4M3FNUZ | Bias 8; no Inf; negative-zero pattern is NaN | 240 | 19 |
+| E5M2 | IEEE-style Inf/NaN exponent pattern | 57,344 | 19 |
+| E8M0 | Unsigned power-of-two scale; no zero; 0xFF is NaN | \\(2^{127}\\) | 19 |
+
+*Table 2.6 — Compact floating-point element formats and the E8M0 scale
+format. FP4/FP6 values are symmetric; E8M0 has no sign or mantissa.*
+
+Source: Open Compute Project (2023), for the MX element and scale encodings.
+
+E2M1's positive values are \\(\{0, 0.5, 1, 1.5, 2, 3, 4, 6\}\\), with the
+corresponding negative values encoded by the sign bit.
+E8M0 codes 0 through 254 represent \\(2^{-127}\\) through \\(2^{127}\\), with
+code 255 reserved for NaN. Listing 2.3 enumerates small-format values and
+checks the E4M3 maxima.
+
+```python
+def minifloat_values(e_bits, m_bits, bias, top="ieee"):
+    values = []
+    for exponent in range(2 ** e_bits):
+        for mantissa in range(2 ** m_bits):
+            if exponent == 2 ** e_bits - 1 and top == "ieee":
+                continue
+            if (top == "fn" and exponent == 2 ** e_bits - 1
+                    and mantissa == 2 ** m_bits - 1):
+                continue
+            if exponent == 0:
+                value = mantissa / 2 ** m_bits * 2 ** (1 - bias)
+            else:
+                value = (1 + mantissa / 2 ** m_bits) * 2 ** (exponent - bias)
+            values.append(value)
+    return sorted(set(values))
+```
+
+*Listing 2.3 — Enumerating positive values in small floating-point formats.
+Full code: `code/ch02/minifloats.py`.*
 
 ## Summary
 
@@ -233,3 +366,5 @@ A quantized tensor is an integer tensor plus a scale, a return to fixed point wi
 - Micikevicius, P., et al. (2018). *Mixed Precision Training*. International Conference on Learning Representations (ICLR).
 - Kalamkar, D., et al. (2019). *A Study of BFLOAT16 for Deep Learning Training*. arXiv:1905.12322.
 - Micikevicius, P., et al. (2022). *FP8 Formats for Deep Learning*. arXiv:2209.05433.
+- Open Compute Project. (2023). *Microscaling Formats (MX) Specification*. OCP.
+- NVIDIA. (2026). *Parallel Thread Execution ISA, Version 9.5*. Documentation.

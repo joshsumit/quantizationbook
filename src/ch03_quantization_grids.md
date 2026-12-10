@@ -2,7 +2,7 @@
 
 Chapter 2 described the two families of formats that quantization connects. Floating-point formats spread their values across many orders of magnitude with nearly constant relative precision. Integer formats provide a fixed number of evenly spaced codes, 256 for 8 bits and 16 for 4 bits, with no notion of what real values those codes stand for. Quantization must attach real values to the codes, and the first decision it faces is which stretch of the real line the codes should cover.
 
-This chapter turns integer codes into a **quantization grid**: a finite set of real values, one per code, laid across a chosen interval. It explains why an 8-bit grid has 255 steps for its 256 codes, develops the trade-off between the range a grid covers and the resolution it provides, introduces clipping as the consequence of choosing a range narrower than the data, and contrasts uniform grids with non-uniform ones. By the end you will be able to compute the step size of any uniform grid, predict how a single large value degrades the resolution of every other value, and explain why deployed integer kernels use uniform grids almost exclusively.
+This chapter turns integer codes into a **quantization grid**: a finite set of real values, one per code, laid across a chosen interval. It explains why an 8-bit grid has 255 steps for its 256 codes, develops the range-resolution trade-off, introduces clipping and non-uniform grids, and compares scalar with vector quantization at the same bit rate. By the end you will be able to compute a uniform grid's step size, predict how one large value degrades resolution, compare quantizers by SQNR, and explain why integer kernels use uniform grids.
 
 ## From Codes to a Grid
 
@@ -12,7 +12,7 @@ A **quantization grid** is the resulting set of representable real values. Every
 
 ## Codes and Steps
 
-A grid of \\(L\\) points has \\(L - 1\\) gaps between them, the fence-post rule. When the first point sits at \\(r_{\min}\\) and the last at \\(r_{\max}\\), the grid is **endpoint-aligned**, and the distance between neighbouring points, the **step size**, is
+A grid of \\(L\\) points has \\(L - 1\\) gaps between them, the fence-post rule. When the first point sits at \\(r_{\min}\\) and the last at \\(r_{\max}\\), the grid is **endpoint-aligned**, and the distance between neighboring points, the **step size**, is
 
 \\[
 \Delta = \frac{r_{\max} - r_{\min}}{L - 1} = \frac{r_{\max} - r_{\min}}{q_{\max} - q_{\min}}.
@@ -43,7 +43,12 @@ The step sizes of three intervals on 8-bit and 4-bit grids make the trade-off co
 | \\([-1, 1]\\) | 2 | \\(2/255 \approx 0.007843\\) | \\(2/15 \approx 0.13333\\) |
 | \\([-10, 10]\\) | 20 | \\(20/255 \approx 0.078431\\) | \\(20/15 \approx 1.33333\\) |
 
-The table shows two independent levers. Across rows, the step size grows in proportion to the width of the interval: \\([-10, 10]\\) has a step ten times coarser than \\([-1, 1]\\). Across columns, the bit width sets how finely a given width is divided. Going from 8 to 4 bits on the same interval multiplies the step by \\(255 / 15 = 17\\), and in general each bit removed roughly doubles the step. At 4 bits the choice of interval therefore matters far more than at 8, because there is so little resolution to spare.
+*Table 3.1 — Step sizes for representative 8-bit and 4-bit intervals.*
+
+Table 3.1 shows two independent levers. Across rows, the step grows in
+proportion to interval width: \\([-10,10]\\) has a step ten times coarser than
+\\([-1,1]\\). Across columns, bit width sets how finely a given width is
+divided. Going from 8 to 4 bits multiplies the step by \\(255/15=17\\).
 
 Figure 3.2 shows how the trade-off interacts with the shape of a typical tensor, whose values cluster near zero with thin tails.
 
@@ -63,7 +68,7 @@ Figure 3.2 shows how the trade-off interacts with the shape of a typical tensor,
  [-0.5, 0.5]              very fine steps; much of the tensor is clipped
 ```
 
-*Figure 3.2 — The range–resolution trade-off. A wider range covers the tails but gives the dense centre of the distribution few levels; a narrower range resolves the centre finely and clips the tails.*
+*Figure 3.2 — The range–resolution trade-off. A wider range covers the tails but gives the dense center of the distribution few levels; a narrower range resolves the center finely and clips the tails.*
 
 The trade-off becomes acute when a tensor contains a few values far larger than the rest. Suppose almost every value of an activation tensor lies within \\([-2, 2]\\), but one value reaches 20. An 8-bit grid over \\([-20, 20]\\) has a step of \\(40/255 \approx 0.157\\), while a grid over \\([-2, 2]\\) has a step of \\(4/255 \approx 0.0157\\). Covering the single large value makes the step ten times coarser for every other value in the tensor. Most of the grid's codes then sit in regions where no data lives, and the values that carry the signal share a handful of levels. Large language models exhibit exactly this pattern in their activations, and Part IV is largely about defeating it.
 
@@ -71,9 +76,15 @@ The trade-off becomes acute when a tensor contains a few values far larger than 
 
 Choosing a range narrower than the data means some inputs fall outside the grid. A quantizer maps such values to the nearest endpoint: anything above \\(r_{\max}\\) becomes \\(r_{\max}\\), and anything below \\(r_{\min}\\) becomes \\(r_{\min}\\). This is **clipping**. On a grid over \\([-1, 1]\\), an input of 1.5 is stored as the top code and read back as 1.0, and an input of 10.0 is read back as 1.0 as well. The information about how far beyond the range a value lay is lost.
 
-In integer terms, clipping is **saturation**: the computed code is clamped to \\([q_{\min}, q_{\max}]\\) before it is stored. Chapter 2 showed why the clamp must happen before the conversion to an integer type, since a raw cast of an out-of-range value wraps around and produces an unrelated code. Saturation keeps an out-of-range value at the correct end of the grid, which is the smallest possible error for it on that grid.
+In integer terms, clipping is **quantization saturation**: the computed code is
+clamped to \\([q_{\min}, q_{\max}]\\) before it is stored. Chapter 2 showed why
+the clamp must happen before conversion to an integer type, since a raw cast
+of an out-of-range value can produce an unrelated code.
 
-The word has two senses in this book, and both clamp to the ends of a representable range. **Quantization saturation**, the sense of this section, applies when a real value is encoded: the quantizer chooses to clamp, and the resulting clipping error is part of the representation (Chapter 6). **Arithmetic saturation**, the sense of Chapter 2, is a property of integer instructions that clamp an overflowing result, such as a sum of products, to the extremes of the register type. It is a side effect of finite register width, and Chapters 7 and 11 treat it together with wraparound as an overflow behaviour. Where the context leaves any doubt, later chapters say which sense they mean.
+Arithmetic saturation, defined in Chapter 2, clamps an overflowing integer
+instruction result; quantization saturation clamps a real input to the grid.
+Chapter 6 measures clipping error, and Chapters 7 and 11 cover arithmetic
+overflow.
 
 Clipping is often a deliberate choice. Accepting a large error on a few extreme values buys a finer step, and therefore a smaller error, for all the others. Whether the trade pays off depends on how many values are clipped, by how much, and how sensitive the model is to them. Chapter 6 quantifies clipping error against rounding error and finds the range that minimizes their sum for a given distribution.
 
@@ -81,7 +92,12 @@ Clipping is often a deliberate choice. Accepting a large error on a few extreme 
 
 Every quantized tensor needs its interval chosen by some procedure, and the procedures differ by tensor type. Weights are known after training, so their range can be read directly from the tensor: its minimum and maximum, its largest magnitude, or a deliberately narrower interval that clips a few extreme weights. Some activations have ranges fixed by the network's structure. A ReLU6 output lies in \\([0, 6]\\), a sigmoid in \\([0, 1]\\) and a tanh in \\([-1, 1]\\), and those bounds can be used directly.
 
-Most activation ranges depend on the input and must be estimated. **Calibration** is the procedure that does this: it runs a set of representative inputs through the model and records statistics of each activation tensor, from which a range is chosen. Chapter 12 covers calibration and the observers that implement it. An alternative is to measure the range of each activation tensor at run time for every input, an approach called dynamic quantization (Chapter 15). Whatever the procedure, the result is an interval \\([r_{\min}, r_{\max}]\\), and the rest of Part I takes that interval as given.
+Most activation ranges depend on the input and must be estimated. **Calibration**
+runs representative inputs through the model and records activation statistics
+to choose a range. Chapter 12 covers calibration observers, code that records
+those statistics. Dynamic quantization measures activation ranges at run time
+for each input (Chapter 15). Each procedure produces an interval
+\\([r_{\min}, r_{\max}]\\), which the rest of Part I takes as given.
 
 ## Zero on an Endpoint-Aligned Grid
 
@@ -99,6 +115,8 @@ Zero has a special status in a neural network. Padding inserts it, ReLU produces
 
 Every grid in this chapter so far has been **uniform**: one step size across the whole interval. A **non-uniform** grid varies its spacing, placing more levels where values are dense and fewer where they are sparse. A logarithmic grid uses powers of two, so that the eight levels of a 3-bit grid on \\([0, 1]\\) might be \\(0, 1/64, 1/32, 1/16, 1/8, 1/4, 1/2, 1\\). A codebook grid stores an arbitrary list of levels learned from the data, for example by k-means clustering of a weight tensor. The NF4 format of Chapter 20 places its 16 levels at quantiles of a normal distribution. Floating-point formats are non-uniform grids too: FP8 is uniform within each power-of-two window and doubles its spacing from one window to the next.
 
+Figure 3.3 compares a uniform grid with a logarithmic grid.
+
 ```text
  uniform, 3 bits on [0, 1]:
    0      1/7     2/7     3/7     4/7     5/7     6/7      1
@@ -112,7 +130,38 @@ Every grid in this chapter so far has been **uniform**: one step size across the
 
 *Figure 3.3 — Uniform and logarithmic 3-bit grids on \\([0, 1]\\). The logarithmic grid resolves small values finely and large values coarsely.*
 
-Non-uniform grids fit bell-shaped and heavy-tailed distributions better than uniform grids of the same size, so they lose less information per bit. Uniform grids win on arithmetic. When two tensors use uniform grids, each value is an integer times a constant (Chapter 4 writes the integer as the code minus a fixed offset), so the product of two values is the product of two integers times the product of two constants. A dot product can therefore run entirely on integer multiply-accumulate hardware, with one floating-point multiplication at the end. Codes on a non-uniform grid have no such structure: a kernel must look up each code's level in a table, or convert it to floating point, before multiplying. That cost is acceptable when the goal is only to shrink storage, as in weight-only schemes (Chapter 20), and prohibitive when the goal is integer arithmetic. The rest of Part I and all of Part II therefore assume uniform grids.
+Non-uniform grids can fit bell-shaped and heavy-tailed distributions better
+than uniform grids of the same size. Uniform grids simplify arithmetic: each
+value is an integer times a constant, so a dot product can use integer
+multiply-accumulate hardware and apply a floating-point scale afterward.
+Non-uniform levels require a lookup or conversion before multiplication. That
+cost suits storage-focused methods such as weight-only quantization
+(Chapter 20); integer kernels in Parts I and II use uniform grids.
+
+### Scalar and Vector Quantization
+
+Scalar quantization assigns one code to each value. Vector quantization groups
+\\(d\\) values and assigns a code from a codebook. With \\(b\\) bits per value,
+a \\(2^{bd}\\)-entry codebook uses \\(bd\\) bits per vector, or \\(b\\) bits per
+value. Its levels can match joint data patterns instead of assigning an
+independent level to each coordinate.
+
+For a Gaussian source with variance \\(\sigma^2\\), the rate-distortion bound
+states that mean-squared error at rate \\(R\\) bits per value cannot fall below
+\\(D(R)=\sigma^2 2^{-2R}\\). At four bits per value, this gives a lower bound
+of \\(10\log_{10}(2^8) \approx 24.1\\) dB SQNR. High-rate vector quantizers
+can also gain up to 1.53 dB from more efficient cell shapes, with additional
+shape gain when the codebook matches the source distribution (Gray and
+Neuhoff, 1998).
+
+Listing 3.2 compares a uniform INT4 grid, a non-uniform 16-level scalar
+codebook and a 256-entry codebook for pairs of Gaussian weights. Vector
+lookup and codebook storage cost more than a uniform scalar grid, and the
+decoded values still require floating-point multiplication; vector
+quantization therefore targets storage compression, not integer MAC
+execution. On the synthetic sample, the uniform INT4 grid reaches 19.2 dB,
+the scalar codebook 20.18 dB, and the 2-D codebook 20.99 dB, below the
+24.08-dB Gaussian rate-distortion bound.
 
 Listing 3.1 builds both kinds of grid and quantizes values onto any sorted grid by nearest-level search, saturating values beyond the ends. On the 4-bit uniform grid it confirms that 0.0 has no exact representation.
 
@@ -135,11 +184,29 @@ def snap(x, grid):
 
 g = uniform_grid(-1.0, 1.0, 4)
 print(snap(np.array([0.0, 0.31, 1.5]), g))
-# codes [7, 10, 15] -> levels [-0.0667, 0.3333, 1.0]: 0.0 is not on the grid,
-# and 1.5 saturates at the top level
+# codes [7, 10, 15] -> levels [-0.0667, 0.3333, 1.0]: 0.0 is a tie;
+# argmin keeps the lower level, and 1.5 saturates at the top.
 ```
 
-*Listing 3.1 — Building uniform and logarithmic grids and snapping values to the nearest level with saturation. The brute-force search works for any grid; Chapter 4 replaces it with a closed-form formula for uniform grids. Full code: `code/ch03/grids.py`.*
+*Listing 3.1 — Building uniform and logarithmic grids and snapping values to
+the nearest level with saturation. Full code: `code/ch03/grids.py`.*
+
+Listing 3.2 runs the three quantizers on the same seeded Gaussian sample and
+checks their SQNR against the rate-distortion bound.
+
+```python
+pairs = weights.reshape(-1, 2)
+codebook, indices = kmeans(pairs, 256, 60, rng)
+vector_sqnr = sqnr_db(pairs, codebook[indices])
+levels, scalar_indices = lloyd_max_1d(weights, 16, 300)
+scalar_sqnr = sqnr_db(weights, levels[scalar_indices])
+print(f"scalar {scalar_sqnr:.2f} dB, vector {vector_sqnr:.2f} dB")
+assert abs(scalar_sqnr - 20.2) < 0.1
+assert abs(vector_sqnr - 21.0) < 0.15
+```
+
+*Listing 3.2 — Comparing scalar and 2-D vector quantization at four bits per
+weight. Full code: `code/ch03/vector_quant.py`.*
 
 ## Summary
 
