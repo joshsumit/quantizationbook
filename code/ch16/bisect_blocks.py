@@ -1,4 +1,4 @@
-"""Chapter 16, Listing 16.2: bisection by block on the end-to-end metric.
+"""Chapter 16, Listing 16.3: bisection by block on the end-to-end metric.
 
 `bisect_blocks` quantizes the first half of the current block range alone,
 then the second half, and recurses into the half whose quantization exceeds
@@ -36,7 +36,7 @@ def bisect_blocks(blocks, quantize_only, evaluate, baseline, tol):
         if baseline - evaluate() > tol:
             lo = mid
             continue
-        break                       # neither half alone: interaction or accumulation
+        break                       # Neither half fails alone.
     return blocks[lo:hi]
 
 
@@ -58,7 +58,8 @@ class StandInModel:
 def run(drops, tol=1.0):
     model = StandInModel(drops)
     blocks = list(range(len(drops)))
-    found = bisect_blocks(blocks, model.quantize_only, model.evaluate, model.baseline, tol)
+    found = bisect_blocks(
+        blocks, model.quantize_only, model.evaluate, model.baseline, tol)
     return found, model.evaluations
 
 
