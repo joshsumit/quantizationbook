@@ -24,8 +24,12 @@ def hessian_trace(model, loss_fn, batch, params, num_samples=32):
     grads = torch.autograd.grad(loss, params, create_graph=True)
     total = 0.0
     for _ in range(num_samples):
-        vs = [torch.randint_like(p, 2) * 2.0 - 1.0 for p in params]  # Rademacher
-        hvs = torch.autograd.grad(grads, params, grad_outputs=vs, retain_graph=True)
+        vs = [
+            torch.randint_like(p, 2) * 2.0 - 1.0 for p in params
+        ]  # Rademacher
+        hvs = torch.autograd.grad(
+            grads, params, grad_outputs=vs, retain_graph=True
+        )
         total += sum((hv * v).sum() for hv, v in zip(hvs, vs)).item()
     return total / num_samples
 
@@ -37,9 +41,11 @@ def hawq_v2_sensitivity(trace, w, w_quant):
 # --- Helpers for the demo ----------------------------------------------------
 
 def exact_trace(model, loss_fn, batch, param):
-    """Tr(H) from one Hessian-vector product per unit vector (small layers only)."""
+    """Compute Tr(H) from Hessian-vector products for small layers."""
     x, target = batch
-    (grad,) = torch.autograd.grad(loss_fn(model(x), target), [param], create_graph=True)
+    (grad,) = torch.autograd.grad(
+        loss_fn(model(x), target), [param], create_graph=True
+    )
     flat = grad.reshape(-1)
     total = 0.0
     for i in range(flat.numel()):
@@ -86,8 +92,12 @@ if __name__ == "__main__":
         w = layer.weight
         est = hessian_trace(model, loss_fn, batch, [w], num_samples=256)
         ref = exact_trace(model, loss_fn, batch, w)
-        scores[name] = hawq_v2_sensitivity(est, w.detach(), quantize_int4_per_tensor(w.detach()))
-        print(f"{name:>5s} {w.numel():5d} {ref:12.5f} {est:11.5f} {scores[name]:15.3e}")
+        w_quant = quantize_int4_per_tensor(w.detach())
+        scores[name] = hawq_v2_sensitivity(est, w.detach(), w_quant)
+        print(
+            f"{name:>5s} {w.numel():5d} {ref:12.5f} "
+            f"{est:11.5f} {scores[name]:15.3e}"
+        )
         assert ref > 0 and abs(est - ref) / ref < 0.15, (name, est, ref)
 
     ranking = sorted(scores, key=scores.get, reverse=True)

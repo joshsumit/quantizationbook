@@ -43,7 +43,7 @@ class LSQQuantizer(torch.nn.Module):
 
 
 def step_derivative(r_value, step=0.1, bits=4):
-    """d r_hat / dS for one element, with LSQ's gradient scale divided back out."""
+    """d r_hat / dS for one element, before LSQ gradient scaling."""
     quant = LSQQuantizer(bits).double()
     quant.step.data = torch.tensor(step, dtype=torch.float64)
     quant.initialized = True                 # keep the chosen step
@@ -56,8 +56,13 @@ def step_derivative(r_value, step=0.1, bits=4):
 def check_gradients():
     d_in = step_derivative(0.34)
     d_hi, d_lo = step_derivative(2.0), step_derivative(-2.0)
-    print(f"dr_hat/dS: r = 0.34 -> {d_in:.4f}, r = 2.0 -> {d_hi:.1f}, r = -2.0 -> {d_lo:.1f}")
-    assert abs(d_in - (-0.4)) < 1e-9 and abs(d_hi - 7) < 1e-9 and abs(d_lo + 8) < 1e-9
+    print(
+        f"dr_hat/dS: r = 0.34 -> {d_in:.4f}, "
+        f"r = 2.0 -> {d_hi:.1f}, r = -2.0 -> {d_lo:.1f}"
+    )
+    assert abs(d_in + 0.4) < 1e-9
+    assert abs(d_hi - 7) < 1e-9
+    assert abs(d_lo + 8) < 1e-9
 
     # The gradient with respect to r itself is the clipped STE.
     quant = LSQQuantizer(4)

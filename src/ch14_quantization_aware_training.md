@@ -1,8 +1,6 @@
 # Chapter 14: Quantization-Aware Training
 
-Chapter 13 showed how far post-training quantization goes without touching the training loop. Cross-layer equalization, bias correction and AdaRound all adjust the model to its grid, but each works on one layer at a time against a local objective. When a model still misses its accuracy target, the remaining lever is to let the whole network adapt: train it with quantization present in the forward pass, so that every weight is optimised for the quantized model the device will run. That is **quantization-aware training** (QAT).
-
-QAT needs three mechanisms that this chapter develops in order. Fake quantization puts the quantization error into a float training graph. The straight-through estimator lets gradients pass through the rounding that fake quantization introduces. Learnable quantization parameters, through LSQ and PACT, let training adjust the grid itself where the estimator alone gives no signal. The chapter then covers what QAT adds to the training recipe (batch-norm handling and an observer schedule), the pitfalls of converting a QAT model into the integer model that deploys, and when QAT is worth its cost. By the end you can set up a QAT run, explain each gradient it computes, and check that the deployed model matches what training optimised.
+Chapter 13 showed how post-training methods adjust a model to its quantization grid. When those methods miss the accuracy target, **quantization-aware training** (QAT) lets the network adapt while quantization is present in the forward pass. By the end of this chapter, the reader can set up QAT, explain its gradients, and check that the deployed model matches the model that training optimized.
 
 ## Fake Quantization
 
@@ -14,7 +12,9 @@ QAT needs three mechanisms that this chapter develops in order. Fake quantizatio
 
 The output is a float tensor whose every value lies on the quantization grid. It carries the rounding and clipping error of Chapter 6 exactly, so a float graph with fake-quant nodes at the right places computes what the integer model will compute, up to the integer-arithmetic details of Chapter 9. Chapter 8 introduced this simulated graph as a representation; QAT is the main consumer of it.
 
-A single weight shows the effect. With \\(S = 0.00784\\) and \\(Z = 0\\), the weight 0.3021 becomes
+A single weight shows the effect. With an illustrative INT8 step
+\\(S = 0.00784\\), approximately \\(2/255\\), and \\(Z = 0\\), the weight 0.3021
+becomes
 
 \\[
 q = \mathrm{round}(0.3021 / 0.00784) = \mathrm{round}(38.533) = 39, \qquad \hat r = 39 \times 0.00784 = 0.30576,
@@ -38,7 +38,8 @@ QAT places fake-quant nodes exactly where the deployed integer graph has quantiz
 
 *Figure 14.1 — The Linear1→ReLU→Linear2 block with fake-quant (FQ) nodes for QAT. The float "latent" weights are the trainable parameters; the fake-quantized weights are what the forward pass uses and what deploys.*
 
-The float weights that the optimiser updates are called **latent weights**. They never deploy. Only their fake-quantized values, the codes, reach the device. Keeping this distinction in mind removes most of the confusion about what QAT does.
+The float weights that the optimizer updates are called **latent weights**.
+Only their fake-quantized values reach the device.
 
 ## The Straight-Through Estimator
 
@@ -103,7 +104,7 @@ The STE is a heuristic, and its three limits explain the techniques that follow.
 
 The second limit concerns the clipped STE and the range. Once a value is clamped, the clipped STE gives it no gradient at all, so nothing in the backward pass tells the model that the range is too narrow and that \\(S\\) should grow to let the value back in. With observer-derived scales, the range only changes when the observer's statistics change, which happens indirectly as the weights move. Learnable scales, the subject of the next section, give the range its own gradient and close this gap.
 
-The third limit is oscillation. A latent weight that sits near a decision boundary receives a gradient that pushes it across, after which the gradient on the new code points back, and the weight flips between two codes at every step. Nagel et al. (2022) measured this in low-bit QAT of efficient networks and showed that it corrupts batch-norm statistics and the final weights. The worked example in Section 'What QAT Optimises' reproduces the effect in two weights. The standard remedies are decaying the learning rate to zero by the end of training, and freezing weights whose code flips frequently.
+The third limit is oscillation. A latent weight that sits near a decision boundary receives a gradient that pushes it across, after which the gradient on the new code points back, and the weight flips between two codes at every step. Nagel et al. (2022) measured this in low-bit QAT of efficient networks and showed that it corrupts batch-norm statistics and the final weights. The worked example in Section 'What QAT Optimizes' reproduces the effect in two weights. The standard remedies are decaying the learning rate to zero by the end of training, and freezing weights whose code flips frequently.
 
 ## Learnable Quantization Parameters
 
@@ -130,7 +131,20 @@ Q_P & \text{if } r/S \ge Q_P.
 
 The middle case is the signed rounding error measured in steps, so in-range values nudge \\(S\\) to align the grid with them: with \\(S = 0.1\\) and \\(r = 0.34\\), the derivative is \\(3 - 3.4 = -0.4\\). The outer cases give clamped values a gradient proportional to the code limit, which is exactly the signal the clipped STE lacked. For a 4-bit quantizer (\\(Q_P = 7\\)) and a clamped value \\(r = 2.0\\) at \\(S = 0.1\\), \\(\partial \hat r / \partial S = 7\\); if the loss wants \\(\hat r\\) larger, the gradient on \\(S\\) is negative and the step grows. The gradient with respect to \\(r\\) itself is the clipped STE.
 
-Two details make LSQ train stably. The step size's gradient sums contributions from every element of the tensor, so LSQ multiplies it by \\(g = 1/\sqrt{N Q_P}\\), where \\(N\\) is the number of elements; for a 4096×4096 weight tensor at 4 bits, \\(g = 1/\sqrt{16{,}777{,}216 \times 7} = 9.2 \times 10^{-5}\\). The step size is initialised from the data as \\(S_0 = 2\,\mathbb{E}\lvert r \rvert / \sqrt{Q_P}\\). Listing 14.2 implements LSQ with the two one-line tricks commonly used for its gradients.
+For an in-range value, the product rule gives the step-size derivative:
+\\[
+\\frac{\partial}{\partial S}
+\\left[S\,\\mathrm{round}(r/S)\\right]
+= \\mathrm{round}(r/S) + S\\left(-r/S^2\\right)
+= \\mathrm{round}(r/S) - r/S.
+\\]
+The step-size gradient sums contributions from every tensor element, so LSQ
+multiplies it by \\(g = 1/\\sqrt{N Q_P}\\), where \\(N\\) is the element count.
+For a 4096×4096 weight tensor at 4 bits,
+\\(g = 1/\\sqrt{16{,}777{,}216 \\times 7} = 9.2 \\times 10^{-5}\\). LSQ
+initializes the step with the empirical heuristic
+\\(S_0 = 2\,\\mathbb{E}\\lvert r \\rvert / \\sqrt{Q_P}\\); it is an
+initialization rule, not a proven optimal scale. Listing 14.2 implements LSQ.
 
 ```python
 import math
@@ -160,7 +174,13 @@ class LSQQuantizer(torch.nn.Module):
 
 *Listing 14.2 — LSQ quantizer with a learnable step size. Full code: `code/ch14/lsq.py`.*
 
-The clamp in the listing has its own gradient (1 inside, 0 outside) with respect to `r / s`, so autograd produces the clipped STE for \\(r\\) and all three cases of \\(\partial \hat r / \partial S\\) without a custom backward function. With 4-bit weights and activations, LSQ reports ImageNet ResNet-18 at 71.1% top-1 against 70.5% for the full-precision model, so fine-tuning with a learned step size can recover the full accuracy.
+In both helper functions, the detached term carries the forward value and the
+attached term carries the gradient. The clamp in the listing has its own
+gradient (1 inside, 0 outside) with respect to `r / s`, so autograd produces
+the clipped STE for \\(r\\) and all three cases of
+\\(\\partial \hat r / \\partial S\\) without a custom backward function. LSQ
+reports ImageNet ResNet-18 at 71.1% top-1 with 4-bit weights and activations,
+against 70.5% for the full-precision model.
 
 ### PACT
 
@@ -172,6 +192,11 @@ y = \mathrm{clamp}(x, 0, \alpha), \qquad \frac{\partial y}{\partial \alpha} = \b
 
 Clipped values push \\(\alpha\\) up when the loss wants them larger, and an L2 penalty on \\(\alpha\\) pushes it down, so training settles at a clipping level that balances the two errors of Chapter 6 against the task loss. PACT predates LSQ and covers only activations; LSQ covers both weights and activations and subsumes PACT's clipping gradient through its \\(Q_P\\) case.
 
+GELU and SiLU activations include negative values, so a zero-offset unsigned
+grid wastes codes on the wrong interval. LSQ+ adds a learnable offset alongside
+the step size, allowing an asymmetric grid to move around signed activations
+(Bhalgat et al., 2020).
+
 ### Observer-Derived or Learned
 
 | Aspect | Observer-derived \\(S, Z\\) | Learned \\(S\\) (LSQ, PACT) |
@@ -182,13 +207,21 @@ Clipped values push \\(\alpha\\) up when the loss wants them larger, and an L2 p
 | Tuning burden | Low | Learning rate and gradient scale for \\(S\\) |
 | Typical use | INT8 QAT | INT4 and lower, or INT8 models that still miss target |
 
-Use observer-derived QAT by default at INT8, and switch to learned scales when a 4-bit target or a stubborn INT8 model needs the grid to move. PyTorch exposes the two as `FakeQuantize` and `_LearnableFakeQuantize`; other frameworks provide equivalent modules.
+*Table 14.1 — Observer-derived and learned quantization parameters.*
 
-## What QAT Optimises
+Table 14.1 contrasts the low tuning burden of observer scales with the
+task-loss signal available to learned scales. PyTorch exposes them as
+`FakeQuantize` and `_LearnableFakeQuantize`; other frameworks provide
+equivalent modules.
 
-QAT minimises the task loss of the quantized model. The latent weights matter only through the codes they round to, so the meaningful question is which codes, together with the float-side parameters such as biases, give the lowest loss. A two-weight example makes this concrete and shows both the strength of the approach and the oscillation limit.
+## What QAT Optimizes
 
-A neuron computes \\(y = \hat w_1 x_1 + \hat w_2 x_2 + b\\) with float weights \\(w = (0.26, 0.33)\\), bias \\(b = 0.05\\) and an illustrative coarse step \\(S = 0.1\\). The training set is four inputs, \\((1.0, 0.9)\\), \\((0.8, 1.0)\\), \\((1.2, 0.7)\\) and \\((0.9, 1.1)\\), and the target for each is the float neuron's output, so the loss is the mean squared difference between the quantized and float outputs. The bias stays in high precision, as an INT32 bias does in deployment. Computing the loss for the candidate solutions gives the following.
+QAT minimises the task loss of the quantized model. The latent weights matter only through the codes they round to, so the meaningful question is which codes, together with the float-side parameters such as biases, give the lowest loss. A two-weight example separates the loss-minimizing code assignment from what
+this deterministic STE run reaches, and shows the oscillation limit.
+
+A neuron computes \\(y = \hat w_1 x_1 + \hat w_2 x_2 + b\\) with float weights \\(w = (0.26, 0.33)\\), bias \\(b = 0.05\\) and an illustrative coarse step \\(S = 0.1\\). The training set is four inputs, \\((1.0, 0.9)\\), \\((0.8, 1.0)\\), \\((1.2, 0.7)\\) and \\((0.9, 1.1)\\), and the target for each is the float neuron's output, so the loss is the mean squared difference between the quantized and float outputs. The bias stays in high precision, as an INT32 bias does in deployment. Table 14.2 compares the candidate solutions. The AdaRound example in Chapter
+13 uses the same starting weights but a different local objective; refitting
+the bias changes which code pair minimizes this neuron's loss.
 
 | Solution | Codes \\((q_1, q_2)\\) | Bias | Loss |
 |---|---|---|---|
@@ -196,17 +229,78 @@ A neuron computes \\(y = \hat w_1 x_1 + \hat w_2 x_2 + b\\) with float weights \
 | Round-to-nearest plus bias correction | (3, 3) | 0.0388 | \\(1.01 \times 10^{-4}\\) |
 | Best codes with a re-fitted bias | (2, 3) | 0.1362 | \\(2.9 \times 10^{-5}\\) |
 
-The best solution rounds \\(w_1 = 0.26\\) down to 0.2, which is the farther grid point, and compensates with a larger bias. Its loss is 8 times lower than PTQ's. No per-weight criterion finds it, because it trades error between a weight and the bias.
+*Table 14.2 — Candidate code and bias choices for the two-weight neuron.*
+
+The best enumerated solution rounds \\(w_1 = 0.26\\) down to 0.2, the farther
+grid point, and compensates with a larger bias. Its loss is 8 times lower than
+PTQ's. It is an exhaustive-search result, not a solution reached by the STE
+run below.
 
 One STE step shows how training starts toward such solutions. At the PTQ point the output errors on the four inputs are \\((0.013, 0.002, 0.027, 0.003)\\). The loss gradient with respect to each output is \\(2e_k/4\\), and the gradient with respect to each quantized weight is the sum of those times the corresponding input: \\(\partial L/\partial \hat w = (0.02485, 0.01795)\\), with \\(\partial L / \partial b = 0.0225\\). STE applies the weight gradients to the latent weights. With learning rate 0.1, the latent weights move to \\((0.2575, 0.3282)\\), which still round to (3, 3), and the bias moves to 0.0478. The loss drops to \\(1.82 \times 10^{-4}\\), all of it from the bias, while the latent weights have started toward their decision boundaries.
 
-Continuing the same full-batch training shows the third STE limit. Both latent weights reach their boundaries at 0.25 and 0.35 and then oscillate: over 2000 steps with a cosine-decayed learning rate the codes flip more than 1500 times between neighbouring solutions, and the run ends at (3, 3) with a loss of \\(3.4 \times 10^{-4}\\), worse than PTQ. Adding iterative freezing, which fixes a weight's code once its flip frequency exceeds a threshold, stops the oscillation and ends at (3, 3) with the corrected bias, the \\(1.01 \times 10^{-4}\\) solution. The toy has two weights and a deterministic gradient, the worst case for oscillation; a real network has millions of weights receiving noisy minibatch gradients, and its loss landscape offers many near-equivalent code assignments. The lesson carries over intact: QAT optimises codes and float-side parameters jointly against the loss, the latent-to-grid distance of any one weight is irrelevant, and oscillation control is part of a working recipe.
+Over 2000 steps with a cosine-decayed learning rate, plain STE flips a
+candidate code 2558 times and ends at (3, 3) with loss
+\\(3.4 \times 10^{-4}\\), worse than PTQ. With the toy's flip-frequency EMA
+\\(f \\leftarrow 0.1\\,\\mathrm{flip} + 0.9f\\) and freeze threshold
+\\(f > 0.02\\), the first candidate flip of each weight triggers freezing.
+rounding the code EMA selects the previous code in both cases: the run records
+two latent nearest-code flips but zero changes in the forward-code path. The
+bias still trains to 0.03875, giving the bias-correction loss
+\\(1.01 \times 10^{-4}\\); the run does not find the lower-loss (2, 3)
+assignment. This deterministic, two-weight setup exposes why a flip metric
+must distinguish proposed nearest codes from codes actually used in the
+forward pass.
+
+```python
+latent_code = np.rint(w / S)
+proposed = np.where(frozen, code, latent_code)
+candidate_flips += int(np.count_nonzero(
+    (latent_code != last_candidate) & ~frozen
+))
+flip_freq = 0.1 * (proposed != code) + 0.9 * flip_freq
+code_ema = 0.1 * proposed + 0.9 * code_ema
+if freeze_at is not None:
+    hit = (flip_freq > freeze_at) & ~frozen
+    pick = np.rint(code_ema) if freeze_to == "ema" else proposed
+    code = np.where(hit, pick, proposed)
+    frozen |= hit
+else:
+    code = proposed
+candidate_history.append(tuple(int(c) for c in latent_code))
+last_candidate = latent_code.copy()
+history.append(tuple(int(c) for c in code))
+```
+
+*Listing 14.3 — Tracking latent nearest-code transitions separately from forward codes. Full code: `code/ch14/qat_toy.py`.*
 
 ## Batch Normalization During QAT
 
-Chapter 10 folded batch normalisation into the preceding convolution as an offline rewrite. The deployed weights are therefore the folded weights \\(w_{\text{fold}} = \gamma w / \sqrt{\sigma^2 + \epsilon}\\), and QAT must fake-quantize those, because they are what the device rounds. Fake-quantizing the unfolded \\(w\\) would train the model for a grid it never uses.
+Chapter 10 folded batch normalization into the preceding convolution as an
+offline rewrite. The deployed weights are therefore the folded weights
+\\(w_{\text{fold}} = \gamma w / \sqrt{\sigma^2 + \epsilon}\\), and QAT
+fake-quantizes those because they are what the device rounds.
 
-Folding during training raises a problem: batch normalisation in training mode normalises with each minibatch's statistics, which change every step, while deployment uses the running statistics. The standard solution (Jacob et al., 2018), implemented in PyTorch's fused QAT modules such as `ConvBn2d`, folds the weights with the *running* variance before fake quantization, runs the convolution with the fake-quantized folded weights, and then rescales the output so that batch statistics still drive training. After a few epochs, the recipe **freezes the batch-norm statistics**: the running mean and variance stop updating, and the layer uses them for both normalisation and folding. From then on, the forward pass computes exactly the folded, quantized convolution that will deploy.
+During training, batch normalization uses current minibatch statistics, while
+deployment uses frozen running statistics. For a convolution without its own
+bias, let \\(\mu_b, v_b\\) be the minibatch mean and variance of its output,
+and let \\(\mu_r, v_r\\) be the running mean and variance. Set
+\\(\sigma_b = \\sqrt{v_b + \\epsilon}\\) and
+\\(\sigma_r = \\sqrt{v_r + \\epsilon}\\). QAT quantizes the
+running-statistics fold and then rescales its output to preserve the
+minibatch-normalized forward value:
+\\[
+y = \\mathrm{conv}\\!\\left(x,\\mathrm{FQ}\\left(
+\\frac{\\gamma w}{\\sigma_r}\\right)\\right)
+\\frac{\\sigma_r}{\\sigma_b}
++ \\beta - \\frac{\\gamma\\mu_b}{\\sigma_b}.
+\\]
+Here \\(w\\) is the convolution weight, and \\(\\gamma\\) and \\(\\beta\\) are
+the batch-normalization parameters. The factor \\(\\sigma_r/\\sigma_b\\)
+converts the quantized running-scale weight back to minibatch scale; its
+gradient to \\(w\\) includes \\(\\gamma/\\sigma_b\\), the scale that ordinary
+minibatch normalization applies. After the batch-norm freeze, batch and
+running statistics agree and the forward computes the deployed folded
+convolution.
 
 ### The Observer and Batch-Norm Schedule
 
@@ -216,7 +310,7 @@ QAT fine-tuning runs three phases, controlled by two switches:
 2. **Batch-norm freeze.** Batch-norm statistics stop updating; observers continue for a short while so that the scales follow the now-stable folded weights.
 3. **Observer freeze.** Observers stop, the scales become constants, and the remaining epochs fine-tune the weights against a fixed grid, which is the static grid that deploys.
 
-PyTorch's QAT tutorials use this shape, freezing batch-norm statistics after three epochs and observers after four. Listing 14.3 shows the loop with the PT2E QAT flow; `freeze_bn_stats` is a short helper, given in the full file, that switches the exported batch-norm nodes to use their running statistics.
+PyTorch's QAT tutorials use this shape, freezing batch-norm statistics after three epochs and observers after four. Listing 14.4 shows the loop with the PT2E QAT flow; `freeze_bn_stats` is a short helper, given in the full file, that switches the exported batch-norm nodes to use their running statistics.
 
 ```python
 import torch
@@ -226,24 +320,24 @@ from torch.ao.quantization.quantize_pt2e import prepare_qat_pt2e, convert_pt2e
 def qat(model, quantizer, example_inputs, train_loader, epochs=8,
         bn_freeze_epoch=3, observer_freeze_epoch=4, lr=1e-4):
     graph = torch.export.export(model, example_inputs, strict=True).module()
-    prepared = prepare_qat_pt2e(graph, quantizer)        # fake-quant + BN fold sim
+    prepared = prepare_qat_pt2e(graph, quantizer)
     opt = torch.optim.SGD(prepared.parameters(), lr=lr, momentum=0.9)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     for epoch in range(epochs):
         if epoch == bn_freeze_epoch:
             freeze_bn_stats(prepared)                     # helper in full file
         if epoch == observer_freeze_epoch:
-            prepared.apply(disable_observer)              # scales become constants
+            prepared.apply(disable_observer)
         for x, target in train_loader:
             loss = torch.nn.functional.cross_entropy(prepared(x), target)
             opt.zero_grad()
-            loss.backward()                               # STE through fake-quant
+            loss.backward()
             opt.step()
         sched.step()
     return convert_pt2e(prepared)                         # static integer model
 ```
 
-*Listing 14.3 — A QAT fine-tuning loop with batch-norm and observer freezing. Full code: `code/ch14/qat_loop.py`.*
+*Listing 14.4 — A QAT fine-tuning loop with batch-norm and observer freezing. Full code: `code/ch14/qat_loop.py`.*
 
 ## From QAT to Deployment
 
@@ -263,19 +357,92 @@ Check conversion directly. Run the fake-quantized model and the converted intege
 
 ## Cost and When to Use QAT
 
-QAT needs the training pipeline, representative training data and labels (or a teacher), and GPU time. It usually runs as fine-tuning from the trained float model for a small fraction of the original schedule, commonly a few epochs for an ImageNet CNN at a learning rate near the end of the original schedule. Starting from the float weights matters: they already sit near a good solution, and QAT only has to move them onto a grid. Each step costs more than a float training step because every quantized tensor adds fake-quant operations in the forward and backward passes.
+QAT needs a training pipeline, examples with labels or a **teacher** (a
+full-precision model that supplies target outputs for distillation), and
+compute. It usually fine-tunes a trained float model for a fraction of its
+original schedule. Starting from float weights gives the optimizer a useful
+solution to adapt to the grid. Each step adds fake-quant operations to the
+forward and backward passes.
 
 Use QAT when PTQ, including the repairs of Chapter 13, misses the target and the loss is spread across many layers, or when the target is 4 bits or lower for weights and activations. When a few layers cause most of the loss, keeping them in higher precision (Chapter 15) is cheaper. When no training pipeline exists, the post-training methods of Part IV are the alternative.
 
-Large language models change the cost calculation. Full QAT of a model with billions of parameters needs the model's training-scale data and compute, which few deployers have. Two adaptations make it practical. LLM-QAT (Liu et al., 2023) replaces the original training data with text generated by the float model itself and trains the quantized model by distillation, matching the float model's output distribution with a KL-divergence loss. Block-wise and parameter-efficient variants such as EfficientQAT train one transformer block, or a small set of parameters, at a time. Model vendors have also released QAT-trained 4-bit checkpoints of open models, such as Google's Gemma 3 QAT releases, which deployers use directly. For most large-model deployments, however, the post-training methods of Chapters 18 to 21 come first.
+### QAT for Large Language Models
+
+Full-model QAT of a large language model (LLM) needs substantial activation
+memory and a data source. LLM-QAT generates text with the full-precision teacher, then trains the
+fake-quantized student (the quantized model being fine-tuned) against the
+teacher's full next-token logit distribution; the paper uses
+cross-entropy-based logit distillation and reports 4-bit weights and KV
+cache, with 6-bit activations in some experiments (Liu et al., 2023).
+The generated examples avoid access to the original pretraining corpus, but
+still require teacher generation and student training. The authors report
+that adding attention or hidden-state distillation hurt their results, so
+their recipe uses the logits alone.
+
+EfficientQAT reduces peak training memory in two stages. Block-AP updates all
+parameters in one transformer block at a time with block reconstruction;
+its reported experiments use pretraining text such as RedPajama. E2E-QP then
+holds the quantized backbone fixed and adjusts quantization step sizes across
+the full model. Its reported 2-bit Llama-2 70B run used
+34.2 GB for E2E-QP; that figure belongs to the paper's stated setup, not a
+general memory guarantee (Chen et al., 2025). ParetoQ reports a transition in
+its evaluated models between 2-bit and 3-bit training: at 3 bits and above,
+fine-tuning stayed closer to the pretrained model's representation, while
+at 2 bits or below it changed more substantially (Liu et al., 2025).
+
+For an illustrative 8-billion-parameter model, packed 2-bit weights occupy
+\\(8 \\times 10^9 \\times 2/8 = 2 \\times 10^9\\) bytes, or 2 GB; 4-bit
+weights occupy 4 GB. These are weight payloads only and exclude scales,
+metadata, activations, and training state, so the estimate does not describe
+peak QAT memory.
+
+LoRA-based QAT keeps the base weights quantized during adaptation and learns
+low-rank updates. QA-LoRA combines group-wise quantization with low-rank
+adaptation so the updates can be merged into a quantized model after tuning
+(Xu et al., 2024). This differs from QLoRA, which adapts a frozen NF4 base in
+higher-precision computation and is covered in Chapter 20. Google reports
+Gemma 3 QAT checkpoints trained for up to 5,000 steps against probabilities
+from the non-quantized checkpoint; this is one vendor recipe, not a
+prescription for all LLMs (Google, 2025).
+
+### Ternary Training: BitNet b1.58
+
+BitNet b1.58 trains linear-layer weights for the ternary set
+\\(\\{-1, 0, 1\\}\\), which has an information content of
+\\(\\log_2 3 \\approx 1.58\\) bits per parameter. Its absmean weight mapping
+uses \\(\\alpha = \\mathbb{E}|W|\\) and
+\\(W_q = \\mathrm{round}(\\mathrm{clip}(W/(\\alpha+\\epsilon),-1,1))\\); the
+dequantized weight is \\(\\alpha W_q\\). Activations use 8-bit per-token
+absmax quantization. The reported model is trained from scratch, not
+obtained by rounding a conventional pretrained checkpoint (Ma et al., 2024).
+Ternarization discards most individual weight magnitudes, so its reported
+quality relies on training the model to adapt to the ternary alphabet.
+The 2B4T technical report describes a 2-billion
+parameter model trained on 4 trillion tokens and a dedicated `bitnet.cpp`
+inference implementation; these results characterize that reported system
+(Ma et al., 2025). Ternary training therefore belongs alongside QAT methods
+as a way to adapt a model to an unusually coarse weight alphabet; Chapter 21
+covers related low-bit inference methods.
+
+### Recipe Pitfalls
+
+Weight decay on latent weights can move them across rounding boundaries even
+when the task gradient does not; tune it with the quantized forward path and
+exclude learned scales and offsets from ordinary weight decay unless the
+optimizer recipe specifies otherwise. Give scale parameters a separately
+tuned learning rate when their gradient magnitudes differ from weight
+gradients. Exponential moving averages of weights can average values on
+opposite sides of a code boundary, so evaluate the actual averaged,
+fake-quantized checkpoint after observers and batch-norm statistics are
+frozen.
 
 ## Summary
 
-Quantization-aware training trains the model with quantization in its forward pass, so that the weights optimise the loss of the quantized model. Fake quantization places quantize-dequantize pairs at every weight tensor and activation boundary of the deployed graph and leaves the graph in floating point. The straight-through estimator replaces the zero derivative of rounding with 1, which gives the latent float weights an exact gradient for the quantized weight and lets small updates accumulate until a code changes. The clipped STE zeroes that gradient where the clamp is active.
+Quantization-aware training trains the model with quantization in its forward pass, so that the weights optimize the loss of the quantized model. Fake quantization places quantize-dequantize pairs at every weight tensor and activation boundary of the deployed graph and leaves the graph in floating point. The straight-through estimator replaces the zero derivative of rounding with 1, which gives the latent float weights an exact gradient for the quantized weight and lets small updates accumulate until a code changes. The clipped STE zeroes that gradient where the clamp is active.
 
 The STE has three limits: the plain form sends meaningless gradients to clamped values, the clipped form gives the range no signal to grow, and latent weights near decision boundaries oscillate. LSQ addresses the range limit by learning the step size with a gradient that includes a term from clamped values, and PACT does the same for an activation's clipping level. Learning-rate decay and freezing of oscillating weights address the third.
 
-A working QAT recipe fake-quantizes batch-norm-folded weights, freezes batch-norm statistics and then observers on a schedule, and converts to a static integer model whose rounding, arithmetic, fusion and grid definitions match what training simulated. QAT costs a training pipeline and GPU time, which makes it the remedy for loss spread across many layers or for very low bit widths. When the loss is concentrated, or when activation ranges vary too much across inputs for any fixed scale, cheaper remedies exist, and Chapter 15 develops both of them: dynamic quantization and mixed precision.
+A working QAT recipe fake-quantizes batch-norm-folded weights, freezes batch-norm statistics and then observers on a schedule, and converts to a static integer model whose rounding, arithmetic, fusion and grid definitions match what training simulated. For LLMs, teacher-logit distillation and blockwise training reduce data and memory demands; BitNet b1.58 trains ternary weights from scratch. QAT costs a training pipeline and compute, which makes it the remedy for loss spread across many layers or for very low bit widths. When the loss is concentrated, or when activation ranges vary too much across inputs for any fixed scale, cheaper remedies exist, and Chapter 15 develops both of them: dynamic quantization and mixed precision.
 
 ## Further Reading
 
@@ -284,5 +451,11 @@ A working QAT recipe fake-quantizes batch-norm-folded weights, freezes batch-nor
 - Choi, J., et al. (2018). *PACT: Parameterized Clipping Activation for Quantized Neural Networks*. arXiv:1805.06085.
 - Esser, S. K., McKinstry, J. L., Bablani, D., Appuswamy, R., Modha, D. S. (2020). *Learned Step Size Quantization*. ICLR.
 - Nagel, M., Fournarakis, M., Bondarenko, Y., Blankevoort, T. (2022). *Overcoming Oscillations in Quantization-Aware Training*. ICML.
+- Bhalgat, Y., Lee, J., Nagel, M., Blankevoort, T., Kwak, N. (2020). *LSQ+: Improving Low-Bit Quantization through Learnable Offsets and Better Initialization*. arXiv:2004.09576.
 - Liu, Z., et al. (2023). *LLM-QAT: Data-Free Quantization Aware Training for Large Language Models*. arXiv:2305.17888.
-- Chen, M., et al. (2024). *EfficientQAT: Efficient Quantization-Aware Training for Large Language Models*. arXiv:2407.11062.
+- Chen, M., Shao, W., Xu, P., Wang, J., Gao, P., Zhang, K., Luo, P. (2025). *EfficientQAT: Efficient Quantization-Aware Training for Large Language Models*. Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics.
+- Liu, Z., et al. (2025). *ParetoQ: Improving Scaling Laws in Extremely Low-bit LLM Quantization*. NeurIPS.
+- Xu, Y., et al. (2024). *QA-LoRA: Quantization-Aware Low-Rank Adaptation of Large Language Models*. ICLR.
+- Ma, S., et al. (2024). *The Era of 1-bit LLMs: All Large Language Models are in 1.58 Bits*. arXiv:2402.17764.
+- Ma, S., et al. (2025). *BitNet b1.58 2B4T Technical Report*. arXiv:2504.12285.
+- Google. (2025). *Gemma 3 QAT Models: Bringing State-of-the-Art AI to Consumer GPUs*. Google Developers Blog.

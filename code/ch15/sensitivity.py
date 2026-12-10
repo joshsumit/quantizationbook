@@ -47,7 +47,7 @@ def greedy_assign(model, ranked, quantize_layer, restore_layer, evaluate,
 
 @torch.no_grad()
 def quantize_layer(model, name):
-    """Replace the layer's weight by its fake-quantized copy; return the original."""
+    """Fake-quantize one layer's weight and return the original copy."""
     weight = model.get_submodule(name).weight
     saved = weight.detach().clone()
     S = weight.abs().max() / 127
@@ -96,24 +96,31 @@ def make_evaluate(model, num_samples=4000):
 
 def illustrative_table():
     """Arithmetic of the chapter's 12-layer sensitivity example."""
-    drops = [2.30, 0.05, 0.08, 0.04, 0.07, 1.80, 0.03, 0.06, 0.09, 0.04, 0.07, 2.10]
+    drops = [
+        2.30, 0.05, 0.08, 0.04, 0.07, 1.80,
+        0.03, 0.06, 0.09, 0.04, 0.07, 2.10,
+    ]
     keep = [i + 1 for i, d in enumerate(drops) if d > 0.1]
-    robust = sum(d for d in drops if d <= 0.1)
-    size_mixed = 3 * 2 + 9 * 1                    # FP16 = 2 units, INT8 = 1 unit
-    print(f"12-layer table: sum {sum(drops):.2f}, keep {keep}, robust sum {robust:.2f}, "
+    subthreshold = sum(d for d in drops if d <= 0.1)
+    size_mixed = 3 * 2 + 9 * 1
+    print(f"12-layer table: sum {sum(drops):.2f}, keep {keep}, "
+          f"subthreshold sum {subthreshold:.2f}, "
           f"size {size_mixed} units ({size_mixed / 12:.2f}x INT8, "
-          f"{24 / size_mixed:.1f}x and {48 / size_mixed:.1f}x smaller than FP16/FP32)")
+          f"{24 / size_mixed:.1f}x and "
+          f"{48 / size_mixed:.1f}x smaller than FP16/FP32)")
     assert abs(sum(drops) - 6.73) < 1e-9 and keep == [1, 6, 12]
-    assert abs(robust - 0.53) < 1e-9 and size_mixed == 15
-    assert size_mixed / 12 == 1.25 and 24 / size_mixed == 1.6 and 48 / size_mixed == 3.2
+    assert abs(subthreshold - 0.53) < 1e-9 and size_mixed == 15
+    assert size_mixed / 12 == 1.25
+    assert 24 / size_mixed == 1.6 and 48 / size_mixed == 3.2
 
 
 if __name__ == "__main__":
     model = make_model()
     evaluate = make_evaluate(model)
 
-    baseline, ranked = sensitivity_sweep(model, LAYERS, quantize_layer, restore_layer,
-                                         evaluate)
+    baseline, ranked = sensitivity_sweep(
+        model, LAYERS, quantize_layer, restore_layer, evaluate
+    )
     single = {}
     for name in LAYERS:                       # recompute drops for display
         saved = quantize_layer(model, name)

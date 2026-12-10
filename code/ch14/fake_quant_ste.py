@@ -35,12 +35,16 @@ def fake_quant(r, scale, zero_point=0, qmin=-127, qmax=127):
 def single_weight_example():
     r = torch.tensor(0.3021, dtype=torch.float64)
     r_hat = fake_quant(r, 0.00784).item()
-    print(f"fake_quant(0.3021, S=0.00784) = {r_hat:.5f}, error {r_hat - 0.3021:.5f}")
-    assert abs(r_hat - 0.30576) < 1e-9 and abs((r_hat - 0.3021) - 0.00366) < 1e-6
+    print(
+        f"fake_quant(0.3021, S=0.00784) = {r_hat:.5f}, "
+        f"error {r_hat - 0.3021:.5f}"
+    )
+    assert abs(r_hat - 0.30576) < 1e-9
+    assert abs((r_hat - 0.3021) - 0.00366) < 1e-6
 
 
 def ste_update_example():
-    """Two SGD steps on y = w_hat * x with dL/dy = -0.5 (the loss wants y larger)."""
+    """Two SGD steps where the loss wants y to increase."""
     w = torch.tensor(0.34, dtype=torch.float64, requires_grad=True)
     x, dL_dy, lr, S = 1.5, -0.5, 0.01, 0.1
     history = []
@@ -55,11 +59,15 @@ def ste_update_example():
         w.grad = None
     w_hat_final = fake_quant(w.detach(), S).item()
     for step, (w_val, wh, g) in enumerate(history):
-        print(f"step {step}: w = {w_val:.4f}, w_hat = {wh:.1f}, dL/dw = {g:.2f}")
+        print(
+            f"step {step}: w = {w_val:.4f}, "
+            f"w_hat = {wh:.1f}, dL/dw = {g:.2f}"
+        )
     print(f"after 2 steps: w = {w.item():.4f}, w_hat = {w_hat_final:.1f}")
 
-    assert all(abs(g - (-0.75)) < 1e-12 for _, _, g in history)   # STE passes -0.75
-    assert abs(history[1][0] - 0.3475) < 1e-12 and abs(history[1][1] - 0.3) < 1e-12
+    assert all(abs(g + 0.75) < 1e-12 for _, _, g in history)
+    assert abs(history[1][0] - 0.3475) < 1e-12
+    assert abs(history[1][1] - 0.3) < 1e-12
     assert abs(w.item() - 0.355) < 1e-12 and abs(w_hat_final - 0.4) < 1e-12
     assert torch.round(torch.tensor(3.5)).item() == 4.0          # half to even
 

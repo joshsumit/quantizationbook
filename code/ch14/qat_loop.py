@@ -27,11 +27,14 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "")
 
 import torch  # noqa: E402  (after the environment variable on purpose)
 from torch.ao.quantization import disable_observer  # noqa: E402
-from torch.ao.quantization.quantize_pt2e import prepare_qat_pt2e, convert_pt2e  # noqa: E402
-from torch.ao.quantization.quantizer.x86_inductor_quantizer import (  # noqa: E402
+from torch.ao.quantization.quantize_pt2e import (
+    prepare_qat_pt2e,
+    convert_pt2e,
+)  # noqa: E402
+from torch.ao.quantization.quantizer.x86_inductor_quantizer import (
     X86InductorQuantizer,
     get_default_x86_inductor_quantization_config,
-)
+)  # noqa: E402
 
 BATCH_NORM_OPS = (
     torch.ops.aten.batch_norm.default,
@@ -57,18 +60,18 @@ def freeze_bn_stats(prepared):
 def qat(model, quantizer, example_inputs, train_loader, epochs=8,
         bn_freeze_epoch=3, observer_freeze_epoch=4, lr=1e-4, on_epoch_end=None):
     graph = torch.export.export(model, example_inputs, strict=True).module()
-    prepared = prepare_qat_pt2e(graph, quantizer)        # fake-quant + BN fold sim
+    prepared = prepare_qat_pt2e(graph, quantizer)
     opt = torch.optim.SGD(prepared.parameters(), lr=lr, momentum=0.9)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)
     for epoch in range(epochs):
         if epoch == bn_freeze_epoch:
             freeze_bn_stats(prepared)
         if epoch == observer_freeze_epoch:
-            prepared.apply(disable_observer)              # scales become constants
+            prepared.apply(disable_observer)
         for x, target in train_loader:
             loss = torch.nn.functional.cross_entropy(prepared(x), target)
             opt.zero_grad()
-            loss.backward()                               # STE through fake-quant
+            loss.backward()
             opt.step()
         sched.step()
         if on_epoch_end is not None:                      # demo instrumentation
@@ -85,8 +88,12 @@ class TinyNet(torch.nn.Module):
     def __init__(self, num_classes=4):
         super().__init__()
         self.body = torch.nn.Sequential(
-            torch.nn.Conv2d(1, 8, 3, padding=1), torch.nn.BatchNorm2d(8), torch.nn.ReLU(),
-            torch.nn.Conv2d(8, 16, 3, padding=1), torch.nn.BatchNorm2d(16), torch.nn.ReLU(),
+            torch.nn.Conv2d(1, 8, 3, padding=1),
+            torch.nn.BatchNorm2d(8),
+            torch.nn.ReLU(),
+            torch.nn.Conv2d(8, 16, 3, padding=1),
+            torch.nn.BatchNorm2d(16),
+            torch.nn.ReLU(),
             torch.nn.AdaptiveAvgPool2d(1), torch.nn.Flatten(),
         )
         self.head = torch.nn.Linear(16, num_classes)
@@ -127,13 +134,19 @@ def train_float(model, loader, epochs=6):
 
 
 def bn_running_vars(prepared):
-    return torch.cat([b.detach().clone().flatten() for n, b in prepared.named_buffers()
-                      if "running_var" in n])
+    return torch.cat([
+        b.detach().clone().flatten()
+        for n, b in prepared.named_buffers()
+        if "running_var" in n
+    ])
 
 
 def fake_quant_scales(prepared):
-    return torch.cat([b.detach().clone().flatten() for n, b in prepared.named_buffers()
-                      if n.endswith(".scale")])
+    return torch.cat([
+        b.detach().clone().flatten()
+        for n, b in prepared.named_buffers()
+        if n.endswith(".scale")
+    ])
 
 
 if __name__ == "__main__":
@@ -145,15 +158,19 @@ if __name__ == "__main__":
     train_float(model, train)
     model.eval()
     float_acc = accuracy(model, test)
-    model.train()                             # export with batch norm in training mode
+    model.train()  # export with batch norm in training mode
 
     snapshots = {}
 
     def record(epoch, prepared):
-        snapshots[epoch] = (bn_running_vars(prepared), fake_quant_scales(prepared))
+        snapshots[epoch] = (
+            bn_running_vars(prepared),
+            fake_quant_scales(prepared),
+        )
 
     quantizer = X86InductorQuantizer()
-    quantizer.set_global(get_default_x86_inductor_quantization_config(is_qat=True))
+    config = get_default_x86_inductor_quantization_config(is_qat=True)
+    quantizer.set_global(config)
     int8_model = qat(model, quantizer, (train[0][0],), train, epochs=8, lr=0.01,
                      on_epoch_end=record)
 
@@ -165,7 +182,7 @@ if __name__ == "__main__":
     print("BN running stats changed in epochs 1-7:   ", bn)
     print("fake-quant scales changed in epochs 1-7:  ", sc)
     assert bn[:2] == [True, True] and not any(bn[2:])     # frozen from epoch 3
-    assert sc[:3] == [True, True, True] and not any(sc[3:])  # frozen from epoch 4
+    assert sc[:3] == [True, True, True] and not any(sc[3:])
 
     targets = [str(n.target) for n in int8_model.graph.nodes]
     assert any("quantize_per_tensor" in t for t in targets), "no Q/DQ nodes"

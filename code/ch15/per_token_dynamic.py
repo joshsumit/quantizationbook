@@ -33,7 +33,7 @@ def quantize_per_channel(w):
 def w8a8_dynamic_linear(x, w_q, s_w):
     x_q, s_x = quantize_per_token(x)                  # steps 1-3
     acc = x_q.astype(np.int32) @ w_q.astype(np.int32).T   # step 4: INT32
-    return acc * s_x * s_w.T                          # step 5: outer-product epilogue
+    return acc * s_x * s_w.T
 
 
 def sqnr_db(x, x_hat):
@@ -49,8 +49,11 @@ def book_example():
     s_t = np.abs(x).max() / 127
     q_t = np.clip(np.round(x / s_t), -127, 127)
     sq_tensor = [sqnr_db(x[t], q_t[t] * s_t) for t in range(2)]
-    print(f"per-tensor S = {s_t:.5f}, token 0 codes {q_t[0].astype(int).tolist()}, "
-          f"SQNR {sq_tensor[0]:.1f} dB")
+    print(
+        f"per-tensor S = {s_t:.5f}, "
+        f"token 0 codes {q_t[0].astype(int).tolist()}, "
+        f"SQNR {sq_tensor[0]:.1f} dB"
+    )
 
     # One scale per token.
     q_x, s_x = quantize_per_token(x)
@@ -68,17 +71,19 @@ def book_example():
 
     assert abs(s_t - 0.09449) < 1e-5 and q_t[0].tolist() == [5, -13, 3, 8]
     assert abs(sq_tensor[0] - 28.1) < 0.05
-    assert abs(s_x[0, 0] - 0.009449) < 1e-6 and q_x[0].tolist() == [53, -127, 32, 85]
+    assert abs(s_x[0, 0] - 0.009449) < 1e-6
+    assert q_x[0].tolist() == [53, -127, 32, 85]
     assert abs(sq_token[0] - 51.8) < 0.05 and abs(sq_token[1] - 49.0) < 0.05
-    assert abs(s_x[1, 0] - s_t) < 1e-12                 # token 1 keeps S = 0.09449
-    assert abs(s_w.item() - 0.0031496) < 1e-7 and w_q[0].tolist() == [67, -16, 127, -105]
+    assert abs(s_x[1, 0] - s_t) < 1e-12
+    assert abs(s_w.item() - 0.0031496) < 1e-7
+    assert w_q[0].tolist() == [67, -16, 127, -105]
     assert acc.ravel().tolist() == [722, 16629]
     assert abs(y[0] - 0.02149) < 5e-6 and abs(y[1] - 4.9488) < 5e-5
     assert abs(y_ref[0] - 0.02100) < 1e-9 and abs(y_ref[1] - 4.9400) < 1e-9
 
 
 def random_layer_check():
-    """W8A8 on tokens whose magnitudes differ by 100x stays accurate per token."""
+    """W8A8 remains accurate when token magnitudes differ by 100x."""
     rng = np.random.default_rng(0)
     x = rng.standard_normal((16, 256)) * np.logspace(-1, 1, 16)[:, None]
     w = rng.standard_normal((64, 256)) * 0.05
@@ -86,9 +91,13 @@ def random_layer_check():
     y = w8a8_dynamic_linear(x, w_q, s_w)
     y_ref = x @ w.T
     worst = min(sqnr_db(y_ref[t], y[t]) for t in range(len(x)))
-    print(f"random 16x256 @ 256x64, token magnitudes 0.1-10: worst-token SQNR {worst:.1f} dB")
+    print(
+        f"random 16x256 @ 256x64, token magnitudes 0.1-10: "
+        f"worst-token SQNR {worst:.1f} dB"
+    )
     assert worst > 30
-    assert np.array_equal(quantize_per_token(np.zeros((1, 4)))[0], np.zeros((1, 4)))
+    zero_codes = quantize_per_token(np.zeros((1, 4)))[0]
+    assert np.array_equal(zero_codes, np.zeros((1, 4)))
 
 
 if __name__ == "__main__":
