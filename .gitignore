@@ -6,6 +6,9 @@
 *.log
 *:Zone.Identifier
 
+# Editorial working files
+/editorial/
+
 # Editor and OS files
 .DS_Store
 Thumbs.db
