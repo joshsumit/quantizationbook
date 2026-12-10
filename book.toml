@@ -15,3 +15,5 @@ git-repository-url = ""
 additional-css = []
 additional-js = ["mathjax-config.js"]
 mathjax-support = true
+# Off so that ' inside MathJax stays a prime (smart punctuation curls it).
+smart-punctuation = false
