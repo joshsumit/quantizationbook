@@ -98,6 +98,7 @@ def e4m3_encode(x, saturate=True):
     up = (a - lo > hi - a) | ((a - lo == hi - a) & (i % 2 == 0))   # ties to even
     code = np.where(up, i, i - 1).astype(np.uint8)
     code = np.where(a > 464.0, 0x7F, code)                 # rounds past 448 -> NaN
+    code = np.where(np.isnan(a), 0x7F, code)               # NaN stays NaN
     return code | (np.signbit(x).astype(np.uint8) << 7)
 ```
 

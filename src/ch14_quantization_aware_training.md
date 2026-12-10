@@ -225,7 +225,7 @@ from torch.ao.quantization.quantize_pt2e import prepare_qat_pt2e, convert_pt2e
 
 def qat(model, quantizer, example_inputs, train_loader, epochs=8,
         bn_freeze_epoch=3, observer_freeze_epoch=4, lr=1e-4):
-    graph = torch.export.export(model, example_inputs).module()
+    graph = torch.export.export(model, example_inputs, strict=True).module()
     prepared = prepare_qat_pt2e(graph, quantizer)        # fake-quant + BN fold sim
     opt = torch.optim.SGD(prepared.parameters(), lr=lr, momentum=0.9)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs)

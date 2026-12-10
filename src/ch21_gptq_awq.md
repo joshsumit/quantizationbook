@@ -83,7 +83,7 @@ The exact outputs are \\(Xw = [0.796,\ 0.937,\ 0.845,\ -0.202]\\).
 H^{-1} = \begin{bmatrix} 20.3425 & -21.9354 & -7.0679 \\\\ -21.9354 & 23.8565 & 7.6124 \\\\ -7.0679 & 7.6124 & 2.8947 \end{bmatrix}.
 \\]
 
-Weight 0 rounds from 0.37 to 0.4, so \\(e = -0.03\\). The update multiplies column 0 of \\(H^{-1}\\) by \\(-e/[H^{-1}]_{00} = 0.03/20.3425 = 0.0014748\\), giving \\(\delta = [0.0300,\ -0.0323,\ -0.0104]\\). The first entry moves weight 0 onto its code; the others adjust the free weights to \\(w_1 = 0.5277\\) and \\(w_2 = -0.2304\\). The large negative entry linking channels 0 and 1 means "lower weight 1 to offset the rise in weight 0".
+Weight 0 rounds from 0.37 to 0.4, so \\(e = -0.03\\). The update multiplies column 0 of \\(H^{-1}\\) by \\(-e/[H^{-1}]_{00} = 0.03/20.3425 = 0.0014747\\), giving \\(\delta = [0.0300,\ -0.0323,\ -0.0104]\\). The first entry moves weight 0 onto its code; the others adjust the free weights to \\(w_1 = 0.5277\\) and \\(w_2 = -0.2304\\). The large negative entry linking channels 0 and 1 means "lower weight 1 to offset the rise in weight 0".
 
 **GPTQ, column 1.** After the downdate, the inverse Hessian of the two free weights is \\(\begin{bmatrix} 0.2034 & -0.0089 \\\\ -0.0089 & 0.4390 \end{bmatrix}\\), which equals the inverse of \\(H\\) restricted to channels 1 and 2. Weight 1 now rounds from 0.5277 to 0.5, so \\(e = 0.0277\\). The update to weight 2 is \\(-(0.0277/0.2034) \times (-0.0089) = +0.0012\\), giving \\(w_2 = -0.2292\\).
 

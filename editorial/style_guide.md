@@ -39,6 +39,7 @@ Audience: software engineers and compiler engineers who want a deep, mechanical 
 - **Tables:** must render as valid GFM tables (one line per row). Follow each table with a sentence that interprets it.
 - **Callouts:** `> **Note:** …`, `> **Hardware note:** …`, `> **Compiler note:** …`, each a single blockquote paragraph.
 - **Code listings:** ≤ 25 lines, ` ```python ` (PyTorch/NumPy) or ` ```c ` (kernel pseudo-C). Precede each with a sentence explaining what it shows. Follow it with an italic caption: `*Listing N.M — Description. Full code: \`code/chNN/file_name.py\`.*` Add one row per listing to `editorial/code_manifest.md`. Do not create the code files themselves.
+- **Command blocks (Part V):** shell commands and configuration files (` ```bash `, ` ```text ` for `config.pbtxt` and similar) may appear inline, unnumbered and uncaptioned, at ≤ 15 lines each. Precede each with a sentence that says what it does and when to run it. Any Python longer than about 10 lines is a numbered Listing with a full code file, as above.
 - **Cross-references:** "Chapter 7" or "Section 'Requantization' in Chapter 9". Do not use "above" or "below" across sections.
 - **Numbers:** use thin, plain formatting: 4,096 or 4096 consistently within a chapter. Units: GB = 10^9 bytes, GiB = 2^30 bytes. Use GiB whenever powers of two are involved. 1 MAC = 2 FLOPs/OPs. State this when throughput is quoted.
 - **Sources:** collected in `## Further Reading` at the end. Cite papers by author/year/title. Do not put URLs in body text.

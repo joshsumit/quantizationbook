@@ -44,8 +44,8 @@
 
 # Part V — Vendor Deployment Stacks
 
-- [Qualcomm Quantization and Deployment](chapter20_qualcomm_quantization_and_deployment.md)
-- [NVIDIA Quantization and Deployment](chapter21_nvidia_quantization_and_deployment.md)
+- [Qualcomm Quantization and Deployment](ch24_qualcomm_deployment.md)
+- [NVIDIA Quantization and Deployment](ch25_nvidia_deployment.md)
 
 ---
 

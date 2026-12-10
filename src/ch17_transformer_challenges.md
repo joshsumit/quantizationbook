@@ -125,7 +125,7 @@ LLM quantization schemes are named by the precision of the weights (W) and of th
 | W4A8 | INT4 | INT8 or FP8 | INT8/FP8 after weight unpacking | both, at higher kernel complexity |
 | W4A4 | INT4 or FP4 | INT4 or FP4 | 4-bit tensor cores | both, needs outlier removal (Chapter 18) |
 
-> **Note:** Mobile NPU toolchains use the same letters for integer activations. On Qualcomm's Hexagon NPU stack, "W4A16" and "W8A16" mean INT4 or INT8 weights with **INT16** integer activations, executed on the integer datapath, a different scheme from the GPU's W4A16 with BF16 activations. Chapter 23 compares the two.
+> **Note:** Mobile NPU toolchains use the same letters for integer activations. On Qualcomm's Hexagon NPU stack, "W4A16" and "W8A16" mean INT4 or INT8 weights with **16-bit integer** activations (UINT16 with an offset by default, Chapter 24), executed on the integer datapath, a different scheme from the GPU's W4A16 with BF16 activations. Chapter 23 compares the two.
 
 The table shows two families. **Weight-only** schemes (W4A16, W8A16) keep activations in 16-bit floating point and convert weights back to BF16 inside the kernel; they help the memory-bound decode phase and leave the arithmetic unchanged. Chapters 20 and 21 cover them. **Weight-and-activation** schemes (W8A8, W4A4) run the multiplication itself in low precision; they are the only way to speed up compute-bound prefill, and they must quantize activations, which is where the outliers of the next section live. The KV cache is named separately, for example "W4A16 with an FP8 KV cache" or "KV8" (Chapter 22).
 

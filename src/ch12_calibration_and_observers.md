@@ -138,7 +138,7 @@ def mse_threshold(x, num_candidates=400):
 
 ### Entropy (KL) Calibration
 
-The **Entropy observer**, also called KL calibration, is the calibrator that TensorRT recommended for its implicit INT8 workflow (`IInt8EntropyCalibrator2`; TensorRT 10.1 deprecated the calibrator classes in favour of explicit QDQ graphs, but the algorithm remains the reference for histogram calibration). It treats the histogram of absolute values as a probability distribution \\(P\\) and asks which threshold \\(\alpha\\) produces a quantized distribution \\(Q\\) that loses the least information about \\(P\\), measured by the Kullback–Leibler divergence \\(D_{\mathrm{KL}}(P \,\|\, Q) = \sum_i P_i \log(P_i / Q_i)\\). The procedure, from Migacz (2017), runs per tensor:
+The **Entropy observer**, also called KL calibration, is the calibrator that TensorRT recommended for its implicit INT8 workflow (`IInt8EntropyCalibrator2`; TensorRT 10.1 deprecated the calibrator classes in favour of explicit QDQ graphs and TensorRT 11.0 removed them, but the algorithm remains the reference for histogram calibration). It treats the histogram of absolute values as a probability distribution \\(P\\) and asks which threshold \\(\alpha\\) produces a quantized distribution \\(Q\\) that loses the least information about \\(P\\), measured by the Kullback–Leibler divergence \\(D_{\mathrm{KL}}(P \,\|\, Q) = \sum_i P_i \log(P_i / Q_i)\\). The procedure, from Migacz (2017), runs per tensor:
 
 1. Build a histogram of \\(\lvert x \rvert\\) with 2048 bins over \\([0, \max \lvert x \rvert]\\).
 2. For each candidate threshold at bin \\(i\\) from 128 to 2048, form \\(P\\) from the first \\(i\\) bins and add the mass of all bins beyond \\(i\\) into the last bin, which models clipping.
@@ -184,9 +184,9 @@ To compare the algorithms on equal terms, the following experiment draws one mil
 |---|---|---|---|---|
 | MinMax | 15.28 | 0.1203 | 0% | 32.2 |
 | Percentile 99.9 | 6.93 | 0.0545 | 0.1000% | 29.5 |
-| Percentile 99.99 | 9.32 | 0.0734 | 0.0100% | 35.2 |
+| Percentile 99.99 | 9.32 | 0.0733 | 0.0100% | 35.2 |
 | MSE search | 9.69 | 0.0763 | 0.0062% | 35.3 |
-| Entropy (KL) | 10.56 | 0.0831 | 0.0022% | 35.1 |
+| Entropy (KL) | 10.55 | 0.0831 | 0.0022% | 35.1 |
 
 Three lessons come out of the table. MinMax lets the single largest of a million samples set the step and loses 3 dB to the MSE, KL and 99.99th-percentile observers. The 99.9th percentile clips a thousand values and loses even more, because on a Laplace tail the clipped values are large enough that their clipping error outweighs the finer step. MSE, KL and the 99.99th percentile land within 0.2 dB of each other, which is the usual outcome on smooth distributions.
 

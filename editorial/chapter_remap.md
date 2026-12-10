@@ -1,6 +1,6 @@
 # Chapter Number Remap (old → new)
 
-Chapters 24–25 (Qualcomm, NVIDIA; files `chapter20_*` and `chapter21_*`) still cite the old numbers. Use this table when updating them.
+Chapters 24–25 (Qualcomm, NVIDIA; files `ch24_qualcomm_deployment.md` and `ch25_nvidia_deployment.md`) still cite the old numbers. Use this table when updating them.
 
 | Old | Old title | New | New file |
 |---|---|---|---|
@@ -27,8 +27,8 @@ Chapters 24–25 (Qualcomm, NVIDIA; files `chapter20_*` and `chapter21_*`) still
 | 17 | GPTQ, AWQ, and Weight Calibration | 21 | ch21_gptq_awq.md |
 | 18 | KV-Cache Quantization | 22 | ch22_kv_cache_quantization.md |
 | — | (new) Choosing a Quantization Strategy | 23 | ch23_choosing_a_strategy.md |
-| 20 | Qualcomm Quantization and Deployment | 24 | chapter20_qualcomm_quantization_and_deployment.md |
-| 21 | NVIDIA Quantization and Deployment | 25 | chapter21_nvidia_quantization_and_deployment.md |
+| 20 | Qualcomm Quantization and Deployment | 24 | ch24_qualcomm_deployment.md |
+| 21 | NVIDIA Quantization and Deployment | 25 | ch25_nvidia_deployment.md |
 | App A | Tools and Runtimes | App A | appendix_a_tools_and_runtimes.md |
 | App B | End-to-End Example | App B | appendix_b_end_to_end_walkthroughs.md |
 | — | (new) Notation and Conventions | App C | appendix_c_notation_and_conventions.md |

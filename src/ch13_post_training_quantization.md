@@ -52,7 +52,7 @@ from torch.ao.quantization.quantizer.x86_inductor_quantizer import (
 
 def ptq_pt2e(model, example_inputs, calib_loader, num_batches=32):
     model.eval()                                                 # step 1
-    graph = torch.export.export(model, example_inputs).module()  # ATen graph
+    graph = torch.export.export(model, example_inputs, strict=True).module()  # ATen graph
     quantizer = X86InductorQuantizer()
     quantizer.set_global(get_default_x86_inductor_quantization_config())
     prepared = prepare_pt2e(graph, quantizer)     # steps 2 and 4: fold BN, observers
@@ -62,12 +62,13 @@ def ptq_pt2e(model, example_inputs, calib_loader, num_batches=32):
                 break
             prepared(x)
     quantized = convert_pt2e(prepared)            # steps 6-7: freeze, emit Q/DQ
+    torch._inductor.config.freezing = True        # constant weights: INT8 lowering
     return torch.compile(quantized)               # step 8: lower to INT8 kernels
 ```
 
 *Listing 13.1 — PTQ with the PyTorch PT2E flow (prepare, calibrate, convert, lower). Full code: `code/ch13/ptq_pt2e.py`.*
 
-> **Note:** The PT2E entry points have moved between releases. Older PyTorch versions capture the graph with `torch.export.export_for_training`, and recent releases host `prepare_pt2e`, `convert_pt2e` and the quantizers in the `torchao.quantization.pt2e` package under the same names. The steps are unchanged. Appendix A lists the equivalent flows in ONNX Runtime, TensorRT and vendor toolchains.
+> **Note:** The PT2E entry points have moved between releases. Older PyTorch versions capture the graph with `torch.export.export_for_training`. PyTorch 2.10 still accepts the `torch.ao.quantization` imports shown, with a deprecation warning, and needs `strict=True` at export so that the quantizer can match its patterns. The maintained home of `prepare_pt2e`, `convert_pt2e` and the quantizers is the `torchao.quantization.pt2e` package, under the same names. The steps are unchanged. Appendix A lists the equivalent flows in ONNX Runtime, TensorRT and vendor toolchains.
 
 ### Weight Quantization and Bias
 

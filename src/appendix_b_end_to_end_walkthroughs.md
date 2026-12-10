@@ -84,7 +84,7 @@ Linear2 and Linear3 read the ReLU outputs, whose zero-point is 0, so their biase
 
 ### Step 5: Requantize with M and n (Chapter 9)
 
-Boundary B1 converts each INT32 accumulator to UINT8 at \\(S_{h_1} = 0.0152799\\). Its real rescale factor is \\(m_n = S_x S_{w,n} / S_{h_1}\\), one per channel, between 0.00278 and 0.01002 for Linear1. Chapter 9 represents each factor as a Q31 multiplier \\(M\\) and a shift computed with `frexp`. For channel 1, \\(m_1 = 4.24058 \times 10^{-5} / 0.0152799 = 0.00277526 = 0.710468 \times 2^{-8}\\), so \\(M = \mathrm{round}(0.710468 \times 2^{31}) = 1{,}525{,}716{,}761\\) with exponent \\(-8\\), a total right shift of 39 bits. The relative error of \\(M \cdot 2^{-39}\\) against \\(m_1\\) is \\(1.9 \times 10^{-10}\\).
+Boundary B1 converts each INT32 accumulator to UINT8 at \\(S_{h_1} = 0.0152799\\). Its real rescale factor is \\(m_n = S_x S_{w,n} / S_{h_1}\\), one per channel, between 0.00278 and 0.01002 for Linear1. Chapter 9 represents each factor as a Q31 multiplier \\(M\\) and a shift computed with `frexp`. For channel 1, \\(m_1 = 4.24058 \times 10^{-5} / 0.0152799 = 0.00277526 = 0.710467 \times 2^{-8}\\), so \\(M = \mathrm{round}(0.710467 \times 2^{31}) = 1{,}525{,}716{,}761\\) with exponent \\(-8\\), a total right shift of 39 bits. The relative error of \\(M \cdot 2^{-39}\\) against \\(m_1\\) is \\(1.9 \times 10^{-10}\\).
 
 Now trace one evaluation input, \\(x = [1.3161, 0.766383, 2.483227, 0.25439]\\), through channel 1.
 
@@ -97,7 +97,7 @@ Now trace one evaluation input, \\(x = [1.3161, 0.766383, 2.483227, 0.25439]\\),
 
 Channel 0 of the same input shows the ReLU side: its accumulator is \\(-2219\\), the rescaled value is \\(-9.13\\), and the clamp sends it to code 0, exactly the float model's ReLU output. Boundaries B2 and B3 repeat the procedure with their own multipliers. At B3 the INT32 accumulators \\([-7604, -12{,}068]\\) leave as INT8 codes [70, 62], which dequantize to \\((70 - 110) \times 0.0205968 = -0.82387\\) and \\(-0.98865\\). The float logits are \\(-0.81406\\) and \\(-0.97639\\), so both models pick class 0.
 
-Listing B.1 prepares the constants of one folded layer (Steps 3 to 5), and Listing B.2 runs the integer model. Listing B.2 calls `mbqm`, a NumPy port of the C function `multiply_by_quantized_multiplier` from Listing 9.2 (SRDHM followed by the rounding right shift), applied elementwise to a column of accumulators. The port is defined only in the full code file, `code/appB/int8_classifier.py`, and follows the two rounding steps of Listing 9.2 exactly.
+Listing B.1 prepares the constants of one folded layer (Steps 3 to 5), and Listing B.2 runs the integer model. The names `S_x`, `Z_x`, `S_h1`, `S_h2`, `S_y` and `Z_y` hold the calibrated scales and zero-points from Step 2, at full precision; the rounded values quoted in the text would shift the multipliers in their last digits. Listing B.2 calls `mbqm`, a NumPy port of the C function `multiply_by_quantized_multiplier` from Listing 9.2 (SRDHM followed by the rounding right shift), applied elementwise to a column of accumulators. The port is defined only in the full code file, `code/appB/int8_classifier.py`, and follows the two rounding steps of Listing 9.2 exactly.
 
 ```python
 import numpy as np
@@ -113,9 +113,9 @@ def prepare_layer(W, b, s_in, z_in, s_out):
     table = [quantize_multiplier(m) for m in s_acc / s_out]      # Listing 9.1
     return qW, b_fold, table
 
-qW1, bf1, T1 = prepare_layer(W1_fold, b1_fold, 7.4 / 255, 79, 0.0152799)
-qW2, bf2, T2 = prepare_layer(W2_fold, b2_fold, 0.0152799, 0, 0.0157612)
-qW3, bf3, T3 = prepare_layer(W3, b3, 0.0157612, 0, 0.0205968)
+qW1, bf1, T1 = prepare_layer(W1_fold, b1_fold, S_x, Z_x, S_h1)
+qW2, bf2, T2 = prepare_layer(W2_fold, b2_fold, S_h1, 0, S_h2)
+qW3, bf3, T3 = prepare_layer(W3, b3, S_h2, 0, S_y)
 ```
 
 *Listing B.1 — Weight, bias and multiplier preparation for one folded linear layer. Full code: `code/appB/int8_classifier.py`.*
@@ -127,11 +127,11 @@ def requant(acc, table, z_out, lo, hi):
     return np.clip(np.stack(cols, axis=1) + z_out, lo, hi)
 
 def int8_classifier(x):
-    qx = np.clip(np.round(x / (7.4 / 255)) + 79, 0, 255).astype(np.int64)  # UINT8 input
+    qx = np.clip(np.round(x / S_x) + Z_x, 0, 255).astype(np.int64)  # UINT8 input
     qh1 = requant(qx @ qW1.T.astype(np.int64) + bf1, T1, 0, 0, 255)       # B1, ReLU
     qh2 = requant(qh1 @ qW2.T.astype(np.int64) + bf2, T2, 0, 0, 255)      # B2, ReLU
-    qy = requant(qh2 @ qW3.T.astype(np.int64) + bf3, T3, 110, -128, 127)  # B3, INT8
-    return 0.0205968 * (qy - 110)                                         # logits
+    qy = requant(qh2 @ qW3.T.astype(np.int64) + bf3, T3, Z_y, -128, 127)  # B3, INT8
+    return S_y * (qy - Z_y)                                         # logits
 ```
 
 *Listing B.2 — The integer forward pass of the classifier. Full code: `code/appB/int8_classifier.py`.*
@@ -165,9 +165,9 @@ Running the integer model of Listing B.2 and the float model on the same 2000 in
 |---|---|---|---|
 | \\(h_1\\) (B1) | 41.5 dB | 0.0071 | 0.264 |
 | \\(h_2\\) (B2) | 38.4 dB | 0.0086 | 0.149 |
-| \\(y\\) (B3) | 36.8 dB | 0.0168 | 0.284 |
+| \\(y\\) (B3) | 36.8 dB | 0.0167 | 0.284 |
 
-SQNR falls with depth, as Chapter 9's compounding predicts. The measured logit error variance is \\(2.81 \times 10^{-4}\\), almost twice the budget, and the largest errors are over twenty times the budget's \\(\sigma\\). Rounding errors cannot be that large. The range-exceedance test of Chapter 12 finds the cause: on the evaluation set, 0.60% of logit values fall outside the calibrated logit range, and 0.03% of \\(h_1\\) values exceed the \\(h_1\\) range. The 29 inputs (1.45%) that clip at any boundary have a logit error variance of \\(7.7 \times 10^{-3}\\). The other 1971 inputs have \\(1.71 \times 10^{-4}\\), 13% above the rounding budget, which is good agreement for a model that treats every source as independent. In the vocabulary of Chapter 16, B3 shows Tail Clipping: 64 calibration inputs did not reach the logit extremes that the evaluation data reaches, and the logit boundary fails Chapter 12's 0.1% exceedance threshold.
+SQNR falls with depth, as Chapter 9's compounding predicts. The measured logit error variance is \\(2.80 \times 10^{-4}\\), almost twice the budget, and the largest errors are over twenty times the budget's \\(\sigma\\). Rounding errors cannot be that large. The range-exceedance test of Chapter 12 finds the cause: on the evaluation set, 0.60% of logit values fall outside the calibrated logit range, and 0.03% of \\(h_1\\) values exceed the \\(h_1\\) range. The 29 inputs (1.45%) that clip at any boundary have a logit error variance of \\(7.7 \times 10^{-3}\\). The other 1971 inputs have \\(1.71 \times 10^{-4}\\), 13% above the rounding budget, which is good agreement for a model that treats every source as independent. In the vocabulary of Chapter 16, B3 shows Tail Clipping: 64 calibration inputs did not reach the logit extremes that the evaluation data reaches, and the logit boundary fails Chapter 12's 0.1% exceedance threshold.
 
 The remedy follows from the diagnosis. Keeping the MinMax observer at B3 running over 1024 further calibration inputs widens the logit range to [-4.9052, 0.6017], which gives \\(S_y = 0.0215955\\) and \\(Z_y = 99\\). The logit exceedance rate falls to 0.025%, the logit SQNR rises from 36.8 dB to 38.6 dB, and the error variance falls to \\(1.85 \times 10^{-4}\\), within 20% of the budget recomputed for the new step. Even before the remedy, the quantized logits have a cosine similarity of 0.9999 with the float logits, which shows why Chapter 6 calls cosine a pass/fail check and a poor ruler.
 
@@ -262,7 +262,7 @@ The KV cache of the running example costs \\(2 \times 32 \times 8 \times 128 \ti
 
 Chapter 22's FP8 recipe uses static per-tensor scales from calibration, \\(s_K = \mathrm{amax}_K / 448\\) and \\(s_V = \mathrm{amax}_V / 448\\), where 448 is the largest finite E4M3 value (Chapter 19). The cache stores \\(\mathrm{fp8}(k/s_K)\\), and the attention kernel reads back \\(s_K \cdot \mathrm{fp8}(k/s_K)\\). The synthetic keys follow Chapter 22: four of the 128 key channels carry large values with a stable sign (means of 9.0, -7.5, 6.0 and -11.0), and the other channels have unit-scale noise. Calibration runs 16 prompts of 512 tokens and records \\(\mathrm{amax}_K = 18.25\\) and \\(\mathrm{amax}_V = 4.25\\), so \\(s_K = 18.25/448 = 0.040737\\) and \\(s_V = 0.0094866\\).
 
-Two key entries show how the geometric FP8 grid treats different magnitudes. An ordinary entry \\(k = 0.6\\) maps to \\(0.6/0.040737 = 14.73\\), which lies in the binade [8, 16) where E4M3 steps by 1, so it is stored as 15.0 and read back as 0.6110, an error of 0.011. A large-channel entry \\(k = -11.0\\) maps to \\(-270.0\\), in the binade [256, 448] where the step is 32, so it is stored as \\(-256\\) and read back as \\(-10.429\\), an error of 0.571. Both errors are below the E4M3 bound of \\(2^{-4}\\) of the value; the large channel's absolute error is 52 times larger because its value is.
+Two key entries show how the geometric FP8 grid treats different magnitudes. An ordinary entry \\(k = 0.6\\) maps to \\(0.6/0.040737 = 14.73\\), which lies in the binade [8, 16) where E4M3 steps by 1, so it is stored as 15.0 and read back as 0.6110 before the BF16 rounding of the read-back, an error of 0.011. A large-channel entry \\(k = -11.0\\) maps to \\(-270.0\\), in the binade [256, 448] where the step is 32, so it is stored as \\(-256\\) and read back as \\(-10.429\\), an error of 0.571. Both errors are below the E4M3 bound of \\(2^{-4}\\) of the value; the large channel's absolute error is 52 times larger because its value is.
 
 On a 4096-token evaluation context, the keys stay inside the calibrated range (their amax is 16.875) and one value entry out of 524,288 saturates. The keys and values each reach an SQNR of 31.4 dB, with a median relative error of 2.2% per entry. Four query heads with 64 decode-step queries each then attend over the context, once with the BF16 cache and once with the FP8 cache.
 
@@ -287,15 +287,15 @@ def e4m3(x):
 
 k_scale = np.abs(K_cal).max() / 448.0          # static, from calibration prompts
 v_scale = np.abs(V_cal).max() / 448.0
-K_hat = k_scale * e4m3(K / k_scale)            # what the attention kernel reads back
-V_hat = v_scale * e4m3(V / v_scale)
+K_hat = bf16(k_scale * e4m3(K / k_scale))            # what the attention kernel reads back
+V_hat = bf16(v_scale * e4m3(V / v_scale))
 logits = Q @ K.T / np.sqrt(128)                # BF16 cache
 logits_fp8 = Q @ K_hat.T / np.sqrt(128)        # FP8 cache
 ```
 
 *Listing B.4 — Static-scale FP8 E4M3 KV cache for one head, and the attention logits it produces. Full code: `code/appB/fp8_kv_head.py`.*
 
-> **Note:** The NumPy cast in Listing B.4 matches PyTorch's `torch.float8_e4m3fn` conversion on every one of 200,000 test values in range. Use a library cast where one exists; the explicit version shows the binade-dependent step that produces the error pattern in this section.
+> **Note:** The NumPy cast in Listing B.4 matches PyTorch's `torch.float8_e4m3fn` conversion on every one of 200,000 test values in range. The helper `bf16`, defined in the full code file, rounds the dequantized cache to BF16 as the attention kernel reads it back. Use a library cast where one exists; the explicit version shows the binade-dependent step that produces the error pattern in this section.
 
 ## Summary
 

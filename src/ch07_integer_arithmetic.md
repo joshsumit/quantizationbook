@@ -165,7 +165,7 @@ The listing below computes the expansion for a full GEMM and checks it against t
 import numpy as np
 
 def int_gemm_zp(qx, zx, qw, zw):
-    """qx: [T, K] codes, qw: [N, K] codes. Returns INT32 acc = sum (qx-zx)(qw-zw)."""
+    """qx: [T, K] codes, qw: [N, K] codes. Returns acc = sum (qx-zx)(qw-zw); every value fits INT32."""
     qx = qx.astype(np.int32); qw = qw.astype(np.int32)
     K = qx.shape[1]
     term1 = qx @ qw.T                          # integer GEMM, [T, N]

@@ -68,7 +68,7 @@ where \\(X\\) has shape [tokens, in_features] (or [batch, in_features]), \\(W\\)
 
 ## Datatype Names
 
-Prose uses uppercase names: INT8, UINT8, INT4, INT32, FP32, FP16, BF16, TF32, FP8, E4M3, E5M2, NF4, MXFP4, NVFP4. Code listings use the spelling of the library shown (`torch.int8`, `np.uint8`). WxAy notation (Chapter 17) gives the weight and activation precision of a layer: W8A8 means 8-bit weights and 8-bit activations, and W4A16 means 4-bit weights with 16-bit floating-point activations. On Qualcomm NPU stacks, A16 denotes INT16 activations (Chapter 17).
+Prose uses uppercase names: INT8, UINT8, INT4, INT32, FP32, FP16, BF16, TF32, FP8, E4M3, E5M2, NF4, MXFP4, NVFP4. Code listings use the spelling of the library shown (`torch.int8`, `np.uint8`). WxAy notation (Chapter 17) gives the weight and activation precision of a layer: W8A8 means 8-bit weights and 8-bit activations, and W4A16 means 4-bit weights with 16-bit floating-point activations. On Qualcomm NPU stacks, A16 denotes 16-bit integer activations, UINT16 with an offset by default (Chapters 17, 24).
 
 ## Units and Counting
 

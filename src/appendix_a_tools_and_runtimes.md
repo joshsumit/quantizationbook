@@ -99,7 +99,7 @@ These tools take a floating-point model and calibration data and emit a quantize
 
 ## Runtimes That Execute Quantized Models
 
-**TensorRT and TensorRT-LLM.** TensorRT compiles an ONNX or framework graph into an engine for one NVIDIA GPU architecture, choosing precisions, fusing operators and selecting kernels. TensorRT-LLM adds LLM-specific kernels, in-flight batching, paged KV caches with FP8 or INT8 storage, and multi-GPU parallelism, and loads ModelOpt checkpoints. Failures to watch: Silent Fallback of unsupported layers to higher precision and Fusion Loss at unexpected boundaries (Chapter 16); the engine build log and Nsight Systems profiles expose both.
+**TensorRT and TensorRT-LLM.** TensorRT compiles an ONNX or framework graph into an engine for one NVIDIA GPU architecture, fusing operators and selecting kernels; since TensorRT 11 every network is strongly typed, so the Q/DQ nodes and casts in the graph fix each tensor's precision. TensorRT-LLM adds LLM-specific kernels, in-flight batching, paged KV caches with FP8 or NVFP4 storage, and multi-GPU parallelism, and loads ModelOpt checkpoints. Failures to watch: Fusion Loss at Q/DQ boundaries TensorRT cannot fold and, in weakly typed TensorRT 10 builds, Silent Fallback of layers to higher precision (Chapter 16); the exported layer information and Nsight Systems profiles expose both.
 
 **vLLM.** A serving engine built around PagedAttention (Chapter 22) and continuous batching. It loads compressed-tensors, GPTQ, AWQ, FP8, bitsandbytes, GGUF and other formats, runs INT4 weights through Marlin-class and Machete kernels, and supports FP8 KV caches with checkpoint or runtime-computed scales.
 
