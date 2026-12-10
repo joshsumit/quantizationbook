@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360">
+  <rect width="900" height="360" fill="#ffffff"/>
+  <g fill="#111111" font-family="Arial, Helvetica, sans-serif">
+    <text x="40" y="38" font-size="18">Floating-point spacing grows with magnitude</text>
+    <text x="80" y="85" font-size="15">FP32 near 1.0</text>
+    <text x="500" y="85" font-size="15">FP32 near 1024</text>
+    <text x="80" y="175" font-size="14">ULP = 2^-23</text>
+    <text x="500" y="175" font-size="14">ULP = 2^-13 (1024x wider)</text>
+    <text x="40" y="235" font-size="18">Integer grid: constant spacing within its chosen range</text>
+    <text x="40" y="325" font-size="14">Values outside the chosen range clip to an endpoint.</text>
+  </g>
+  <g stroke="#111111" stroke-width="2">
+    <line x1="80" y1="135" x2="365" y2="135"/>
+    <line x1="500" y1="135" x2="820" y2="135"/>
+    <line x1="80" y1="285" x2="820" y2="285"/>
+  </g>
+  <g stroke="#111111" stroke-width="2">
+    <path d="M 110 124 v22 M 140 124 v22 M 170 124 v22 M 200 124 v22 M 230 124 v22 M 260 124 v22 M 290 124 v22 M 320 124 v22 M 350 124 v22"/>
+    <path d="M 515 119 v32 M 575 119 v32 M 635 119 v32 M 695 119 v32 M 755 119 v32 M 815 119 v32"/>
+    <path d="M 110 275 v20 M 175 275 v20 M 240 275 v20 M 305 275 v20 M 370 275 v20 M 435 275 v20 M 500 275 v20 M 565 275 v20 M 630 275 v20 M 695 275 v20 M 760 275 v20 M 815 275 v20"/>
+  </g>
+</svg>

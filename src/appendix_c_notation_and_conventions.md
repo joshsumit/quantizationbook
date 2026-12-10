@@ -12,6 +12,9 @@ This appendix collects the symbols and conventions used throughout the book. Eac
 | \\(L = 2^b\\) | Number of codes in a \\(b\\)-bit format | Chapter 2 |
 | \\(q_{\min}, q_{\max}\\) | Smallest and largest allowed code (for example −128 and 127 for INT8) | Chapter 3 |
 | \\([r_{\min}, r_{\max}]\\) | Real interval the grid covers | Chapter 3 |
+| \\(e, E\\) | True and biased exponents in a floating-point value; \\(E\\) also denotes the expert count in the Chapter 1 MoE example | Chapters 1–2 |
+| \\(m, p\\) | Stored mantissa integer and number of stored mantissa bits | Chapter 2 |
+| \\(u\\) | Floating-point unit roundoff, \\(2^{-(p+1)}\\) | Chapter 2 |
 | \\(S\\) | Scale: real-valued width of one quantization step | Chapter 4 |
 | \\(Z\\) | Zero-point: the integer code that represents real 0.0 | Chapter 4 |
 | \\(\hat r\\) | Reconstructed (dequantized) value, \\(\hat r = S(q - Z)\\) | Chapter 4 |
@@ -22,6 +25,11 @@ This appendix collects the symbols and conventions used throughout the book. Eac
 | \\(M, n\\) | Fixed-point multiplier and right-shift that approximate a real rescale factor | Chapter 9 |
 | \\(g\\) | Group size in group-wise quantization | Chapter 5 |
 | \\(T, K, N\\) | Number of tokens (rows of \\(X\\)), reduction length (input features) and output features of a GEMM | Chapters 5, 7 |
+| \\(k, B\\) | MoE top-k routes and request batch; in the roofline formula, \\(B\\) is memory bandwidth | Chapter 1 |
+| \\(P, I\\) | Peak compute throughput and arithmetic intensity in the roofline model | Chapter 1 |
+| \\(D(R)\\) | Gaussian mean-squared-error rate-distortion lower bound at \\(R\\) bits per value: \\(D(R)=\\sigma^2 2^{-2R}\\) | Chapter 3 |
+| \\(\\sigma^2, d\\) | Gaussian source variance and vector dimension in the rate-distortion bound | Chapter 3 |
+| \\(\\Delta\\) | Uniform-grid step size | Chapter 3 |
 | \\(s\\) | Per-input-channel scaling factor (SmoothQuant smoothing factor; AWQ channel scale) | Chapters 18, 21 |
 | \\(\alpha\\) | Overloaded; see the next section | — |
 

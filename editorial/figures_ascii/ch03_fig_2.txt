@@ -1,0 +1,13 @@
+ value distribution:              ____/\____
+                             ____/          \____
+                     _______/                    \_______
+               ...--'                                    '--...
+
+ wide range    |      |      |      |      |      |      |      |
+ [-10, 10]     coarse steps; every value inside the range
+
+ tight range        |  |  |  |  |  |  |  |  |  |  |  |  |
+ [-1, 1]            fine steps; tails beyond +-1 are clipped
+
+ narrow range             | | | | | | | | | | | | |
+ [-0.5, 0.5]              very fine steps; much of the tensor is clipped

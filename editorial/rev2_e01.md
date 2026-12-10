@@ -75,9 +75,10 @@
   Chapter 1 roadmap material; Chapter 2's opening now summarizes three goals.
 - **Fixed — references in e01:** Entries used or added in Chapters 1–3 include
   author/vendor, year, title and venue/documentation.
-- **Partially fixed — figures:** Figure 1.1's caption clarifies both error
-  paths. ASCII figures remain intentionally for the planned Step 5 SVG and
-  grayscale pass.
+- **Fixed for e01 — figures:** Converted the seven ASCII figures in Chapters
+  1–3 to SVG, archived their redraw sources, and checked Figure 1.1 in a
+  grayscale, white-background rendering. Figure work in other chapters remains
+  for the book-wide Step 5 pass.
 - **Deferred to later steps — global production:** Bibliography consolidation,
   index, author page, other chapters' uncited figures/tables and global style
   guide/back-matter fixes are not e01 work.
@@ -95,6 +96,10 @@
 - **Autoregressive generation:** Predicting one token and feeding it back as
   input for the next generation step.
 - **Token:** A word piece or other discrete unit processed by a language model.
+- **Prompt:** The input token sequence processed before a language model
+  generates the next token.
+- **Prompt:** The input token sequence processed before a language model
+  generates the next token.
 - **Large language model (LLM):** A model that predicts and generates token
   sequences.
 - **Logits:** Scores over vocabulary items produced by a model's output layer.
@@ -108,38 +113,49 @@
 - **Mixture of experts (MoE):** A model layer that routes each token to a
   selected subset of expert networks.
 - **Active experts:** Experts reached by at least one request in a decode
-  batch; expected count is \(E[1-(1-k/E)^B]\) for uniform independent routing.
+  batch; expected count is \\(E[1-(1-k/E)^B]\\) for uniform independent routing.
 - **HBM:** High-bandwidth memory, stacked DRAM mounted beside a GPU package.
 - **Tensor core:** NVIDIA matrix-multiply unit.
 - **FTZ / DAZ:** Policies that flush subnormal results to zero or interpret
   subnormal inputs as zero.
 - **E2M1, E2M3, E3M2, E4M3FN, E4M3FNUZ, E5M2, E8M0:** Compact floating-point
   element and scale formats summarized in Table 2.6.
+- **Codebook:** A finite set of reconstruction levels selected for scalar
+  values or vectors.
+- **Codebook:** A finite set of reconstruction levels selected for scalar
+  values or vectors.
+- **Scalar quantization:** Quantizing each value independently to a scalar
+  level.
 - **Vector quantization:** Assigning a code to a group of values from a
   multidimensional codebook.
+- **Shape gain:** Error reduction from codebook cells shaped to fit the source
+  distribution.
+- **Space-filling gain:** Improvement from multidimensional codebooks that
+  fill vector space more efficiently than scalar levels.
 - **Rate-distortion bound:** Lower bound on achievable mean-squared error at a
   given bit rate for a specified source distribution.
 
 ## Symbols for Appendix C
 
-- \(e\): True binary exponent; \(E\): biased exponent field (Chapter 2).
-- \(m\): Stored mantissa integer; \(p\): stored mantissa-bit count.
-- \(u\): Unit roundoff, \(2^{-(p+1)}\).
-- \(D(R)\): Gaussian rate-distortion lower bound at \(R\) bits per value;
-  \(\sigma^2\) is the source variance and \(d\) the vector dimension.
+- \\(e\\): True binary exponent; \\(E\\): biased exponent field (Chapter 2).
+- \\(m\\): Stored mantissa integer; \\(p\\): stored mantissa-bit count.
+- \\(u\\): Unit roundoff, \\(2^{-(p+1)}\\).
+- \\(D(R)\\): Gaussian rate-distortion lower bound at \\(R\\) bits per value;
+  \\(\\sigma^2\\) is the source variance and \\(d\\) the vector dimension.
 - \(E\), \(k\), \(B\): MoE expert count, top-k routes and request batch in
   the Chapter 1 routing formula. Context distinguishes expert count from the
   Chapter 2 exponent field and routing \\(k\\) from attention keys.
-- \(P\), \(B\), \(I\): Roofline peak compute, memory bandwidth and arithmetic
-  intensity in Chapter 1. (\(B\) is overloaded with MoE batch size.)
-- \(\Delta\): Uniform-grid step size in Chapter 3.
+- \\(P\\), \\(B\\), \\(I\\): Roofline peak compute, memory bandwidth and arithmetic
+  intensity in Chapter 1. (\\(B\\) is overloaded with MoE batch size.)
+- \\(\\Delta\\): Uniform-grid step size in Chapter 3.
 
 ## Listing and code-manifest rows
 
 | Path | Chapter / Listing | Purpose |
 |---|---|---|
-| `code/ch01/decode_bandwidth.py` | Ch1 / Listings 1.1 and 1.3 | Dense/cache bandwidth bound and expected MoE active weights |
+| `code/ch01/decode_bandwidth.py` | Ch1 / Listing 1.1 | Dense-model decode bandwidth bound with optional KV-cache traffic and scale metadata |
 | `code/ch01/roofline_batch.py` | Ch1 / Listing 1.2 | H100/B200 ridge points and weight-only crossover batches |
+| `code/ch01/decode_bandwidth.py` | Ch1 / Listing 1.3 | Expected distinct MoE experts and aggregate active-weight traffic |
 | `code/ch02/fp_decode.py` | Ch2 / Listing 2.1 | FP32 decode and format limits; TF32 subnormal display |
 | `code/ch02/rounding_modes.py` | Ch2 / Listing 2.2 | Five rounding modes and measured bias |
 | `code/ch02/minifloats.py` | Ch2 / Listing 2.3 | FP4/FP6/FP8 and E8M0 value checks |
@@ -148,23 +164,27 @@
 
 ## Cross-file issues
 
-- Merge the terms and symbols above into Appendix D and Appendix C; the
-  e01 editor did not edit either shared file.
-- Merge the listing rows into `editorial/code_manifest.md`.
-- Add the numbered-table/caption/citation rule to `editorial/style_guide.md`.
-- Redraw the remaining ASCII figures in Chapters 1–3 as SVG in Step 5; review
-  the existing Chapter 1 pipeline SVG in grayscale.
-- Consolidate and deduplicate references during Step 6.
+- **Done:** Merged the e01 terms and symbols into Appendix D and Appendix C.
+- **Done:** Merged all eight listing rows for seven code files into
+  `editorial/code_manifest.md` and
+  checked the `Full code:` captions against the files.
+- **Done:** Added the numbered-table/caption/citation rule and SVG convention
+  to `editorial/style_guide.md`.
+- **Done:** Converted the seven Chapter 1–3 ASCII figures to SVG, archived the
+  ASCII sources, and checked the existing Chapter 1 pipeline figure in
+  grayscale.
+- **Deferred to the book-wide Step 6:** Consolidate and deduplicate all
+  chapters' Further Reading entries.
 
 ## Word counts
 
 | File | Before | After |
 |---|---:|---:|
 | `src/00_preface.md` | 1,120 | 1,237 |
-| `src/ch01_why_quantize.md` | 3,347 | 3,609 |
-| `src/ch02_number_representation.md` | 3,866 | 4,275 |
-| `src/ch03_quantization_grids.md` | 2,685 | 2,691 |
-| **Total** | **11,018** | **11,812** |
+| `src/ch01_why_quantize.md` | 3,347 | 3,579 |
+| `src/ch02_number_representation.md` | 3,866 | 4,226 |
+| `src/ch03_quantization_grids.md` | 2,685 | 2,598 |
+| **Total** | **11,018** | **11,640** |
 
 **Filler/repetition removed:** 13 sentences, primarily duplicate roadmaps,
 announcements and repeated definitions.

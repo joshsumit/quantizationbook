@@ -36,23 +36,7 @@ The **roofline model** combines the two limits into one bound. A kernel with int
 
 Below the **ridge point** \\(I_{\mathrm{ridge}} = P / B\\) the bound rises linearly with intensity, and the kernel is memory-bound. Above it the bound is flat at \\(P\\), and the kernel is compute-bound. Figure 1.2 sketches the shape.
 
-```text
- attainable
- throughput
-     ^
-  P  |                         +---------------*---------------  compute roof
-     |                       /                 prefill
-     |                     /                   (I ~ thousands)
-     |                   /   <- slope = bandwidth B
-     |                 /
-     |               /
-     |             /
-     |           /
-     |      *  decode (I ~ 1)
-     +-------------------------+---------------------------------->
-          1             I_ridge = P / B              arithmetic intensity
-                                                     (ops per byte)
-```
+<img src="diagrams/ch01_fig_2.svg" alt="Roofline diagram with a bandwidth slope, compute roof, batch-one decode below the ridge and prefill at the compute roof.">
 
 *Figure 1.2 — Roofline sketch. Kernels to the left of the ridge point \\(I_{\mathrm{ridge}}\\) are limited by memory bandwidth; kernels to the right are limited by peak compute. Batch-1 decoding sits far to the left, prompt processing far to the right.*
 

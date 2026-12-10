@@ -20,12 +20,7 @@ A grid of \\(L\\) points has \\(L - 1\\) gaps between them, the fence-post rule.
 
 For an 8-bit format, \\(L = 256\\) and the denominator is 255. Dividing by 256 instead is a common off-by-one error: it produces a step slightly too small, so the top code lands one step short of \\(r_{\max}\\) and values near the top of the range are clipped. Figure 3.1 shows the rule for a 3-bit grid, where 8 codes create 7 steps.
 
-```text
- codes:     0       1       2       3       4       5       6       7
-            |-------|-------|-------|-------|-------|-------|-------|
- real:    r_min                                                   r_max
-                          7 steps of size (r_max - r_min) / 7
-```
+<img src="diagrams/ch03_fig_1.svg" alt="Eight equally spaced codes divide the real interval into seven equal steps.">
 
 *Figure 3.1 — Codes versus steps. A grid with \\(L\\) codes divides its interval into \\(L - 1\\) equal steps; for 8 bits that is 255.*
 
@@ -52,21 +47,7 @@ divided. Going from 8 to 4 bits multiplies the step by \\(255/15=17\\).
 
 Figure 3.2 shows how the trade-off interacts with the shape of a typical tensor, whose values cluster near zero with thin tails.
 
-```text
- value distribution:              ____/\____
-                             ____/          \____
-                     _______/                    \_______
-               ...--'                                    '--...
-
- wide range    |      |      |      |      |      |      |      |
- [-10, 10]     coarse steps; every value inside the range
-
- tight range        |  |  |  |  |  |  |  |  |  |  |  |  |
- [-1, 1]            fine steps; tails beyond +-1 are clipped
-
- narrow range             | | | | | | | | | | | | |
- [-0.5, 0.5]              very fine steps; much of the tensor is clipped
-```
+<img src="diagrams/ch03_fig_2.svg" alt="A bell-shaped value distribution compared with wide, tight and narrow quantization ranges and their step sizes.">
 
 *Figure 3.2 — The range–resolution trade-off. A wider range covers the tails but gives the dense center of the distribution few levels; a narrower range resolves the center finely and clips the tails.*
 
@@ -117,16 +98,7 @@ Every grid in this chapter so far has been **uniform**: one step size across the
 
 Figure 3.3 compares a uniform grid with a logarithmic grid.
 
-```text
- uniform, 3 bits on [0, 1]:
-   0      1/7     2/7     3/7     4/7     5/7     6/7      1
-   |-------|-------|-------|-------|-------|-------|-------|
-
- logarithmic, 3 bits on [0, 1]:
-   0                                                        1
-   ||||  |      |              |                            |
-   0, 1/64, 1/32, 1/16, 1/8,   1/4,          1/2,           1
-```
+<img src="diagrams/ch03_fig_3.svg" alt="Uniform and logarithmic 3-bit grids on zero to one, showing logarithmic levels clustered near zero.">
 
 *Figure 3.3 — Uniform and logarithmic 3-bit grids on \\([0, 1]\\). The logarithmic grid resolves small values finely and large values coarsely.*
 

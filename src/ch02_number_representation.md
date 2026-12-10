@@ -26,13 +26,7 @@ An FP32 value occupies 32 bits divided into three fields, shown in Figure 2.1.
 
 Figure 2.3 compares the signed and unsigned ranges at both bit widths.
 
-```text
- bit 31 30           23 22                                          0
-    +---+---------------+---------------------------------------------+
-    | s |   exponent E  |              mantissa m                     |
-    +---+---------------+---------------------------------------------+
-     1 bit    8 bits                     23 bits
-```
+<img src="diagrams/ch02_fig_1.svg" alt="FP32 storage divided into one sign bit, eight exponent bits and 23 mantissa bits.">
 
 *Figure 2.1 — FP32 bit layout. The sign bit selects polarity, the biased exponent selects a power-of-two window, and the mantissa selects a position within that window.*
 
@@ -119,18 +113,7 @@ where \\(p\\) is the number of stored mantissa bits (23 for FP32). In \\([1, 2)\
 
 The ULP grows in proportion to the value, so the *relative* spacing is nearly constant. Every value in the window is at least \\(2^e\\), while half an ULP is \\(2^{e-p-1}\\); therefore rounding to nearest has relative error at most \\(u=2^{-(p+1)}\\), called the unit roundoff. For FP32, \\(u=2^{-24} \approx 6.0 \times 10^{-8}\\). Its 24 bits of precision are 23 stored mantissa bits plus the implicit leading 1, giving \\(24\log_{10}2 \approx 7.2\\) decimal digits. An integer grid has constant absolute spacing and relative precision that degrades toward zero. Figure 2.2 contrasts the two.
 
-```text
-FP32 (spacing grows with magnitude):
-
-  near 1.0                       near 1024
-  |.|.|.|.|.|.|.|.|.|            |.......|.......|.......|
-  ULP = 2^-23                    ULP = 2^-13 (1024x wider)
-
-INT8 grid over a chosen range (constant spacing):
-
-  |---|---|---|---|---|---|---|---|---|---|---|---|
-  the same step everywhere inside the range; nothing outside it
-```
+<img src="diagrams/ch02_fig_2.svg" alt="Floating-point ULP spacing grows with magnitude, while an integer grid keeps constant spacing.">
 
 *Figure 2.2 — Floating-point spacing grows with magnitude; an integer grid
 uses one step size across its range.*
@@ -287,15 +270,7 @@ float to an integer type is undefined behavior; in NumPy, casting
 eight bits of each value. Quantizers therefore clamp values to the target
 range before casting, a step that Chapter 3 introduces as clipping.
 
-```text
-8-bit formats (256 codes):
-  UINT8   [0] ----------------------------------------------------> [255]
-  INT8 [-128] ------------------------> 0 -----------------------> [127]
-
-4-bit formats (16 codes):
-  UINT4   [0] ------> [15]
-  INT4   [-8] --> 0 --> [7]
-```
+<img src="diagrams/ch02_fig_3.svg" alt="Unsigned and signed integer ranges for 8-bit and 4-bit formats, with zero marked.">
 
 *Figure 2.3 — Signed and unsigned integer ranges. Both 8-bit formats have
 256 codes; both 4-bit formats have 16.*

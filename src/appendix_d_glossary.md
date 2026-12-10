@@ -32,13 +32,15 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Amax history**: A short record of the amax values of a tensor in previous training iterations, used by delayed scaling to choose the current scale. (Chapter 19)
 
+**Active experts**: Distinct experts reached by at least one request in a decode batch. With \\(E\\) experts, top-\\(k\\) routing and batch \\(B\\), uniform independent routing touches \\(E[1-(1-k/E)^B]\\) experts in expectation. (Chapter 1)
+
 **Arithmetic intensity**: The number of operations a kernel performs per byte it moves from off-chip memory. It decides whether the kernel is memory-bound or compute-bound, and halving the bytes per weight doubles it. (Chapter 1)
 
 **Arithmetic saturation**: see Saturation.
 
 **Asymmetric quantization**: Affine quantization in which the zero-point takes whatever value the range dictates, so the grid can sit off-centre and fit a lopsided range such as a ReLU output. (Chapter 4)
 
-**Attention**: The transformer operation in which each query scores every earlier key through \\(QK^\top/\sqrt{d_h}\\), normalizes the scores with softmax, and averages the values with the resulting weights. (Chapter 17)
+**Attention**: The transformer operation in which each query scores every earlier key through \\(QK^\top/\sqrt{d_h}\\), normalizes the scores with softmax, and averages the values with the resulting weights. An attention head is one parallel group of query, key and value vectors. (Chapter 1; full treatment in Chapter 17)
 
 **Attention sink**: A token, usually the first of the sequence, on which many attention heads place a large fraction of their probability mass regardless of its content. Sink tokens are linked to massive activations and are often kept in FP16 in a quantized KV cache. (Chapter 17; KV treatment in Chapter 22)
 
@@ -46,7 +48,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **AutoQuantize**: A ModelOpt search that chooses per-layer formats under an effective-bits budget, an automated form of sensitivity-driven mixed precision. (Chapter 26)
 
-**Autoregressive decoding**: Generation that produces one token, appends it to the input and runs the model again. It creates the prefill and decode phases. (Chapter 17)
+**Autoregressive decoding**: Generation that produces one token, appends it to the input and runs the model again; also called autoregressive generation. It creates the prefill and decode phases. (Chapter 1; full treatment in Chapter 17)
 
 **AWQ**: Activation-aware weight quantization. AWQ multiplies the weight columns of salient input channels by per-channel factors \\(s = \bar x^{\alpha}\\), with the scaling exponent \\(\alpha\\) chosen by grid search, folds the inverse factors into the preceding operator, and then rounds the weights group-wise. (Chapter 21)
 
@@ -110,6 +112,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Code**: One of the \\(2^b\\) bit patterns of a \\(b\\)-bit integer format, used as the stored representation of a quantized value. (Chapter 2; introduced informally in Chapter 1)
 
+**Codebook**: A finite set of reconstruction levels from which a quantizer selects a representative for each input value or vector. (Chapter 3; applications in Chapter 21)
+
 **Codebook grid**: A non-uniform grid that stores an arbitrary list of levels, for example levels learned by k-means clustering of a weight tensor. (Chapter 3)
 
 **Compressed-tensors**: The checkpoint format written by llm-compressor and loaded by vLLM. A configuration block describes each layer's scheme, so one checkpoint can mix schemes. (Appendix A)
@@ -166,15 +170,21 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 ## E
 
-**E2M1**: A 4-bit floating-point element format with 2 exponent bits and 1 mantissa bit, used by MXFP4 and NVFP4. (Chapter 19)
+**E2M1**: A 4-bit floating-point element format with 2 exponent bits and 1 mantissa bit, used by MXFP4 and NVFP4. (Chapter 19; preview in Chapter 2)
+
+**E2M3**: A 6-bit floating-point element format with 2 exponent bits and 3 mantissa bits, used by MXFP6. (Chapter 2; full treatment in Chapter 19)
+
+**E3M2**: A 6-bit floating-point element format with 3 exponent bits and 2 mantissa bits, used by MXFP6. (Chapter 2; full treatment in Chapter 19)
 
 **E4M3**: An FP8 format with 4 exponent bits and 3 mantissa bits. Its largest finite value is \\(1.75 \times 2^8 = 448\\), and it has more precision and less range than E5M2. Three variants exist in hardware: OCP E4M3FN (largest value 448), E4M3FNUZ (240, exponent bias 8) and the E4M3 of Intel Gaudi 2 (range ±240). (Chapter 19; preview in Chapter 2)
 
-**E4M3FN**: The OCP E4M3 variant with no infinity ("finite") and 254 finite codes, spelled `torch.float8_e4m3fn` in software. (Chapter 19)
+**E4M3FN**: The OCP E4M3 variant with no infinity ("finite") and 254 finite codes, spelled `torch.float8_e4m3fn` in software. (Chapter 19; preview in Chapter 2)
+
+**E4M3FNUZ**: An FP8 variant with exponent bias 8, no infinity and a negative-zero bit pattern reserved for NaN; its largest finite value is 240. (Chapter 2; full treatment in Chapter 19)
 
 **E5M2**: An FP8 format with 5 exponent bits and 2 mantissa bits, largest finite value 57,344 and 248 finite codes. Training uses it for gradients, which need range more than precision. (Chapter 19; preview in Chapter 2)
 
-**E8M0**: An 8-bit scale format with 8 exponent bits, no sign and no mantissa. It encodes powers of two from \\(2^{-127}\\) to \\(2^{127}\\), so applying it is an exponent addition. MX formats use it as the shared block scale. (Chapter 19)
+**E8M0**: An 8-bit scale format with 8 exponent bits, no sign and no mantissa. It encodes powers of two from \\(2^{-127}\\) to \\(2^{127}\\), so applying it is an exponent addition. MX formats use it as the shared block scale. (Chapter 19; preview in Chapter 2)
 
 **Encodings file**: The file AIMET exports next to the model graph, recording the data type, bit width, symmetry, scale and offset of every quantized tensor: the quantization contract in serialized form. The 1.0.0 schema, which block-wise and LPBQ encodings require, stores lists of activation and parameter encodings with an encoding type per entry. (Chapter 25)
 
@@ -217,6 +227,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 **Floating-point number**: A number stored as sign, exponent and mantissa, so its absolute spacing grows with magnitude and its relative precision stays nearly constant. (Chapter 2)
 
 **FNUZ**: FP8 variants (E4M3FNUZ, E5M2FNUZ) that are finite and have no negative zero. Pattern 0x80 is the only NaN and the exponent bias is one larger than in the OCP formats. AMD MI300 implements them. (Chapter 19)
+
+**FTZ and DAZ**: Flush-to-zero replaces subnormal results with zero; denormals-are-zero treats subnormal inputs as zero. Which policy applies depends on the instruction and conversion path. (Chapter 2)
 
 **Folded bias**: The INT32 constant per output channel that combines the quantized bias with the input-independent zero-point correction terms, so the kernel adds one value. (Chapter 7)
 
@@ -274,13 +286,15 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Group-wise quantization**: see Per-group quantization.
 
-**Grouped-query attention (GQA)**: Attention in which each group of query heads shares one key head and one value head, which shrinks the KV cache. The running example has 32 query heads and 8 KV heads. (Chapter 22; glossed in Chapter 17)
+**Grouped-query attention (GQA)**: Attention in which each group of query heads shares one key head and one value head, which shrinks the KV cache. The running example has 32 query heads and 8 KV heads. (Chapter 22; glossed in Chapters 1 and 17)
 
 ## H
 
 **Hadamard matrix**: An \\(n \times n\\) matrix with entries \\(\pm 1\\), scaled by \\(1/\sqrt n\\), whose rows are mutually orthogonal. Rotation methods use it to spread outliers across all channels. (Chapter 18)
 
 **HAWQ**: Hessian-aware quantization, a family of mixed-precision methods that rank layer sensitivity with second-order information: the top Hessian eigenvalue (HAWQ), the average Hessian trace (HAWQ-V2) or an integer-programming formulation (HAWQ-V3). (Chapter 15)
+
+**HBM**: High-bandwidth memory, stacked DRAM mounted beside a GPU's compute package. (Chapter 1)
 
 **Hessian**: The matrix of second derivatives of a loss. The book uses two of them. The task-loss Hessian, taken with respect to one layer's weights, measures sensitivity for HAWQ (Chapter 15). The layer-wise reconstruction Hessian \\(H = 2X^\top X\\), the second-derivative matrix of the layer-wise reconstruction objective, drives GPTQ (Chapter 21); it depends only on the layer's calibration inputs. (Chapters 15 and 21)
 
@@ -324,6 +338,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 ## L
 
+**Large language model (LLM)**: A model that processes a sequence of tokens and predicts the next token. (Chapter 1; full treatment in Chapter 17)
+
 **Latent weights**: The float weights that the optimizer updates during QAT. Only their fake-quantized codes reach the device. (Chapter 14)
 
 **Layer-wise reconstruction objective**: The problem \\(\min_{\hat W} \lVert XW^\top - X\hat W^\top \rVert_F^2\\) with every row of \\(\hat W\\) on its grid, which GPTQ and AWQ approximately solve layer by layer. (Chapter 21)
@@ -337,6 +353,10 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 **LLM API**: The current TensorRT-LLM interface: a Python `LLM` object, the OpenAI-compatible `trtllm-serve` server and the `trtllm-bench` benchmark, which load a Hugging Face model directory, quantized or not, with no conversion or build step. (Chapter 26)
 
 **LLM.int8()**: A method that splits each linear layer at runtime into an FP16 product over input channels with any value above a threshold (6.0 by default) and an INT8 product over the rest. (Chapter 17)
+
+**LM head**: The final model projection that produces a score (logit) for each vocabulary item. (Chapter 1; full treatment in Chapter 17)
+
+**Logits**: The unnormalized scores over vocabulary items produced by a language model before softmax. (Chapter 1)
 
 **Lookup-table dequantization**: Dequantization of a non-uniform format such as NF4 by indexing a small table of levels with each code and multiplying by the block scale. (Chapter 20)
 
@@ -382,6 +402,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Mixed precision**: Assigning each layer its own precision, high where the layer needs it and low elsewhere. (Chapter 15)
 
+**Mixture of experts (MoE)**: A model layer that routes each token to a selected subset of expert networks; only the selected experts process that token. (Chapter 1; full treatment in Chapter 23)
+
 **MLIR quant dialect**: The MLIR dialect that records a tensor's quantization domain in its type: storage type, expressed float type, scale, zero-point and, for per-axis types, the quantized dimension. (Chapter 8)
 
 **ModelOpt**: NVIDIA Model Optimizer (package `nvidia-modelopt`, formerly TensorRT Model Optimizer), the producer of quantized models on the NVIDIA stack. It inserts and calibrates quantizers in PyTorch or ONNX models, applies SmoothQuant, AWQ and QAT, and exports a Q/DQ ONNX graph or a unified Hugging Face checkpoint. (Chapter 26)
@@ -426,7 +448,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **OBS**: see Optimal Brain Surgeon.
 
-**Observer**: A stateful module attached to a tensor during calibration that summarizes the values flowing through it and converts the summary into \\((S, Z)\\). Conversion removes it. (Chapter 12)
+**Observer**: A stateful module attached to a tensor during calibration that summarizes the values flowing through it and converts the summary into \\((S, Z)\\). Conversion removes it. (Chapter 12; glossed in Chapter 3)
 
 **Observer and batch-norm freeze schedule**: The three QAT phases: warm-up with observers and batch-norm statistics updating, batch-norm freeze, then observer freeze, after which training continues against a fixed grid. (Chapter 14)
 
@@ -490,6 +512,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Prefill**: The LLM phase that processes the whole prompt in one pass. Each weight is reused across all prompt tokens, so prefill is compute-bound. (Chapter 1; full treatment in Chapter 17)
 
+**Prompt**: The input sequence of tokens that a language model processes before generating its next token. (Chapter 1)
+
 **PT2E**: The PyTorch 2 export quantization flow, which captures the model with `torch.export`, lets a backend quantizer annotate tensors, and emits a QDQ graph through `prepare_pt2e` and `convert_pt2e`. (Chapter 13)
 
 **PTQ**: see Post-training quantization.
@@ -547,6 +571,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 ## R
 
 **Range–resolution trade-off (range–precision trade-off)**: At a fixed bit width, widening the interval makes every step larger, and narrowing it makes steps smaller at the cost of clipping values outside it. (Chapter 3)
+
+**Rate-distortion bound**: The minimum mean-squared error achievable at a specified bit rate for a source distribution. For a Gaussian source, \\(D(R)=\\sigma^2 2^{-2R}\\). (Chapter 3)
 
 **Reconstructed value**: The real value \\(\hat r = S(q - Z)\\) that dequantization returns for a code. (Chapter 4)
 
@@ -628,6 +654,10 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Signedness errors**: Implementation bugs in which codes written in one signedness are read in the other, producing wrap-around for half the values. (Chapter 16)
 
+**Scalar quantization**: Quantizing each value independently to one of a fixed set of scalar levels. (Chapter 3)
+
+**Shape gain**: The reduction in quantization error from codebook cells shaped to fit the source distribution rather than axis-aligned scalar cells. (Chapter 3)
+
 **Silent Fallback**: The runtime failure pattern in which an operator runs in float without warning. (Chapter 16)
 
 **Simulated graph**: A QDQ graph executed entirely in floating point. Every quantized tensor carries the rounding and clipping of its integer domain while the arithmetic stays in float. (Chapter 8)
@@ -640,7 +670,11 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **SNPE**: Snapdragon Neural Processing Engine, the older, higher-level QAIRT engine with its own runtime API. It loads the same DLC format as QNN and is legacy for new projects. (Chapter 25)
 
+**Softmax**: The operation that converts a set of scores (logits) into probabilities that sum to one. (Chapter 1; full treatment in Chapter 17)
+
 **Softmax quantization**: Representing the softmax output, a probability in \\([0, 1]\\), on a fixed UINT8 grid with scale \\(1/256\\) and zero-point 0. Long contexts push small probabilities below the first step. (Chapter 17)
+
+**Space-filling gain**: The improvement over scalar quantization when a multidimensional codebook fills vector space more efficiently; its high-rate Gaussian limit is about 1.53 dB. (Chapter 3)
 
 **SpinQuant**: A rotation method that learns the offline rotations on a small calibration set, using the Cayley parametrization to keep them orthogonal. (Chapter 18)
 
@@ -678,7 +712,7 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 
 **Tail Clipping**: The failure pattern in which the range is too narrow and large values saturate. The saturation rate sits far above the observer's nominal clipped fraction. (Chapter 16)
 
-**Tensor core**: An NVIDIA matrix unit that operates on whole matrix fragments at warp level, for example the Ampere `mma.sync` m16n8k32 INT8 instruction with INT32 accumulation. (Chapter 11)
+**Tensor core**: An NVIDIA matrix unit that operates on whole matrix fragments at warp level, for example the Ampere `mma.sync` m16n8k32 INT8 instruction with INT32 accumulation. (Chapter 11; glossed in Chapter 1)
 
 **Tensor parallelism**: Splitting each linear layer's weights across GPUs and all-reducing the partial results twice per layer. Its degree must divide the numbers of attention heads and KV heads, and it needs NVLink-class links to be practical. (Chapter 26)
 
@@ -691,6 +725,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 **TF32**: An internal format of NVIDIA tensor cores that rounds FP32 inputs to a 10-bit mantissa before multiplication and accumulates in FP32. It combines the range of FP32 with the precision of FP16. (Chapter 2)
 
 **Timing cache**: A file of tactic timings that TensorRT reuses when it rebuilds on the same GPU and TensorRT version. It shortens builds and makes tactic selection, and therefore the engine's output bits, repeatable. (Chapter 26)
+
+**Token**: A word or subword unit in the sequence processed by a language model. (Chapter 1)
 
 **Token-dynamic**: Activation range variation along the token dimension, in which some tokens produce much larger values than others and the magnitudes change from input to input. Per-token scales computed at run time absorb it. (Chapter 5; full treatment in Chapter 17)
 
@@ -717,6 +753,8 @@ This glossary collects the terms the book defines. Each entry gives a short defi
 **Unit roundoff**: The largest relative error of round-to-nearest in a floating-point format with \\(p\\) mantissa bits, \\(u = 2^{-(p+1)}\\), which is \\(2^{-24}\\) for FP32. (Chapter 2)
 
 ## V
+
+**Vector quantization**: Assigning a code from a multidimensional codebook to a group of values, rather than quantizing each value independently. (Chapter 3; applications in Chapter 21)
 
 **VNNI (`vpdpbusd`)**: The x86 AVX-512 VNNI instruction that multiplies four UINT8 values by four INT8 values and adds the products directly to a 32-bit lane. INT8 activations need a +128 offset and a matching correction to use it. (Chapter 11)
 

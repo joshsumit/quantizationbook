@@ -1,0 +1,15 @@
+ attainable
+ throughput
+     ^
+  P  |                         +---------------*---------------  compute roof
+     |                       /                 prefill
+     |                     /                   (I ~ thousands)
+     |                   /   <- slope = bandwidth B
+     |                 /
+     |               /
+     |             /
+     |           /
+     |      *  decode (I ~ 1)
+     +-------------------------+---------------------------------->
+          1             I_ridge = P / B              arithmetic intensity
+                                                     (ops per byte)

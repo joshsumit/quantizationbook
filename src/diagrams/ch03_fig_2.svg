@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400">
+  <rect width="900" height="400" fill="#ffffff"/>
+  <g fill="#111111" font-family="Arial, Helvetica, sans-serif">
+    <text x="35" y="35" font-size="18">Range and resolution for a bell-shaped value distribution</text>
+    <text x="40" y="125" font-size="14">Wide range [-10, 10]: coarse steps, few values clipped</text>
+    <text x="40" y="225" font-size="14">Tight range [-1, 1]: finer steps, tails clipped</text>
+    <text x="40" y="325" font-size="14">Narrow range [-0.5, 0.5]: finest steps, much of the tensor clipped</text>
+  </g>
+  <path d="M 70 95 C 180 95 240 45 450 45 C 660 45 720 95 830 95" fill="none" stroke="#111111" stroke-width="2"/>
+  <g stroke="#444444" stroke-width="2">
+    <line x1="110" y1="150" x2="790" y2="150"/>
+    <line x1="330" y1="250" x2="570" y2="250"/>
+    <line x1="390" y1="350" x2="510" y2="350"/>
+  </g>
+  <g stroke="#111111" stroke-width="2">
+    <path d="M 110 140 v20 M 195 140 v20 M 280 140 v20 M 365 140 v20 M 450 140 v20 M 535 140 v20 M 620 140 v20 M 705 140 v20 M 790 140 v20"/>
+    <path d="M 330 240 v20 M 350 240 v20 M 370 240 v20 M 390 240 v20 M 410 240 v20 M 430 240 v20 M 450 240 v20 M 470 240 v20 M 490 240 v20 M 510 240 v20 M 530 240 v20 M 550 240 v20 M 570 240 v20"/>
+    <path d="M 390 340 v20 M 400 340 v20 M 410 340 v20 M 420 340 v20 M 430 340 v20 M 440 340 v20 M 450 340 v20 M 460 340 v20 M 470 340 v20 M 480 340 v20 M 490 340 v20 M 500 340 v20 M 510 340 v20"/>
+  </g>
+</svg>

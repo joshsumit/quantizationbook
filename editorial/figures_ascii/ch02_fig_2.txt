@@ -1,0 +1,10 @@
+FP32 (spacing grows with magnitude):
+
+  near 1.0                       near 1024
+  |.|.|.|.|.|.|.|.|.|            |.......|.......|.......|
+  ULP = 2^-23                    ULP = 2^-13 (1024x wider)
+
+INT8 grid over a chosen range (constant spacing):
+
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  the same step everywhere inside the range; nothing outside it

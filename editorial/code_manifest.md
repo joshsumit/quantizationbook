@@ -1,15 +1,19 @@
 # Code Manifest
 
-Every code path cited in a listing caption, one row per caption, in book order (Chapters 1–26, then Appendix B). Paths are relative to the repository root. The code-file pass creates these files; none exist yet. Each listing in the text is an excerpt: the full file should contain the excerpt plus imports, a `__main__` self-test and the checks described in the Purpose column. Where one file serves several listings (`code/ch12/observers.py`, `code/appB/int8_classifier.py`), each listing has its own row or names all its listings.
+Every code path cited in a listing caption, one row per caption, in book order (Chapters 1–26, then Appendix B). Paths are relative to the repository root. Each listing in the text is an excerpt: the full file should contain the excerpt plus imports, a `__main__` self-test and the checks described in the Purpose column. Where one file serves several listings, each listing has its own row.
 
 Draft versions of the listings were run (Python) or compiled with `gcc -Wall -O2` (C) in the writing sessions' scratchpads; the code-pass notes record the results.
 
 | Path | Chapter / Listing | Purpose |
 |---|---|---|
-| `code/ch01/decode_bandwidth.py` | Ch 1 / Listing 1.1 | Bandwidth lower bound on decode time per token: weights × (bits + metadata bits) / 8, plus optional KV-cache bytes, divided by sustained bandwidth; prints FP16/INT8/INT4-g128 for a 7B model at 900 GB/s. |
-| `code/ch02/fp_decode.py` | Ch 2 / Listing 2.1 | Decode an FP32 value into sign, biased exponent and mantissa; classify zero/subnormal/normal/inf/NaN; full file generalizes to any (exponent, mantissa) width for FP16, BF16, TF32. |
+| `code/ch01/decode_bandwidth.py` | Ch 1 / Listing 1.1 | Dense-model decode bandwidth bound with optional KV-cache traffic and per-weight scale metadata. |
+| `code/ch01/roofline_batch.py` | Ch 1 / Listing 1.2 | H100 and B200 ridge points; W16A16, W8A16 and W4A16 batch crossovers. |
+| `code/ch01/decode_bandwidth.py` | Ch 1 / Listing 1.3 | Expected distinct MoE experts and aggregate active-weight traffic by batch size. |
+| `code/ch02/fp_decode.py` | Ch 2 / Listing 2.1 | Decode FP32 fields and classify values; full file also checks FP16, BF16, TF32 and compact-format limits. |
 | `code/ch02/rounding_modes.py` | Ch 2 / Listing 2.2 | RNE, half-away-from-zero, truncation, floor and stochastic rounding in NumPy on the same inputs. |
-| `code/ch03/grids.py` | Ch 3 / Listing 3.1 | Build uniform and logarithmic grids; nearest-level snapping with saturation onto any sorted grid; shows a 4-bit grid on [-1, 1] has no level at 0. |
+| `code/ch02/minifloats.py` | Ch 2 / Listing 2.3 | Enumerate compact floating-point values and check E4M3FN/FNUZ and E8M0 limits. |
+| `code/ch03/grids.py` | Ch 3 / Listing 3.1 | Build uniform and logarithmic grids; snap to a sorted grid with saturation and verify the zero tie. |
+| `code/ch03/vector_quant.py` | Ch 3 / Listing 3.2 | Compare seeded scalar and 2-D codebooks with uniform INT4 and the Gaussian rate-distortion bound. |
 | `code/ch04/affine_quant.py` | Ch 4 / Listing 4.1 | Affine (asymmetric) and symmetric quantization parameters, quantize, dequantize; reproduces the [-2.3, 5.1] UINT8 running example (S = 0.0290196, Z = 79). Full file adds validation, the all-zero range and the full-range symmetric variant (S = 2α/255). |
 | `code/ch05/granularity_scales.py` | Ch 5 / Listing 5.1 | Absmax scales at per-tensor, per-channel (axis 0 of W [out, in]), per-token and per-group granularity; integer GEMM with per-token × per-channel rank-one rescale. |
 | `code/ch05/groupwise_matvec.py` | Ch 5 / Listing 5.2 | Matrix-vector product with group-wise weight scales: per-group partial dot products scaled and summed. |
