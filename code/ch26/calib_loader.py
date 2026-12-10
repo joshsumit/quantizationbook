@@ -1,10 +1,10 @@
-"""Chapter 25, Section 'Correctness with Polygraphy': the data-loader script for
+"""Chapter 26, Section 'Correctness with Polygraphy': the data-loader script for
 
     CALIB_IMAGE_DIR=<images> polygraphy run model.onnx --onnxrt --trt \\
         --data-loader-script calib_loader.py
 
 Polygraphy imports this file and calls `load_data()`, which yields feed dicts preprocessed
-with `PREPROCESS` from Listing 25.1 (`make_calib_data.py`), so the comparison runs on the same
+with `PREPROCESS` from Listing 26.1 (`make_calib_data.py`), so the comparison runs on the same
 inputs as calibration and serving. Run directly, it prints the batches of a synthetic folder.
 """
 import os

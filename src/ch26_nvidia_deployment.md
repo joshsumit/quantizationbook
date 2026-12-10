@@ -1,6 +1,6 @@
-# Chapter 25: NVIDIA Quantization and Deployment
+# Chapter 26: NVIDIA Quantization and Deployment
 
-Chapter 24 followed the strategies of Chapter 23 onto a static integer target: a Hexagon NPU, where every scale is frozen at compile time, activations run as 8- or 16-bit integers, and the toolchain owns the whole graph from calibration to the device binary. The data-centre GPU is the opposite case. Its tensor cores execute INT8, FP8 and, on the newest generation, 4-bit floating point with block scales in hardware; scales can be static or computed at runtime; and the same model is served by several runtimes, each with its own checkpoint format. The Part IV running example showed the consequence in Chapter 23: on an H100-class GPU the starting scheme for the Llama-style model is FP8 weights, activations and KV cache, while the phone took INT4 weights with INT16 activations.
+Chapter 25 followed the strategies of Chapter 24 onto a static integer target: a Hexagon NPU, where every scale is frozen at compile time, activations run as 8- or 16-bit integers, and the toolchain owns the whole graph from calibration to the device binary. The data-centre GPU is the opposite case. Its tensor cores execute INT8, FP8 and, on the newest generation, 4-bit floating point with block scales in hardware; scales can be static or computed at runtime; and the same model is served by several runtimes, each with its own checkpoint format. The Part IV running example showed the consequence in Chapter 24: on an H100-class GPU the starting scheme for the Llama-style model is FP8 weights, activations and KV cache, while the phone took INT4 weights with INT16 activations.
 
 This chapter follows those GPU choices through NVIDIA's software. It maps the stack, explains how the tensor-core generations constrain the formats, and then walks the two production paths: Model Optimizer and TensorRT for convolutional, vision and encoder models, and Model Optimizer and TensorRT-LLM for large language models, both ending in a serving layer. It closes with validation, profiling, troubleshooting and the operational concerns of running engines in a fleet. The stack changed in two fundamental ways during 2025 and 2026: TensorRT 11 removed implicit quantization and every precision flag, and TensorRT-LLM removed its engine-building backend. The chapter describes the current tools as of December 2026 and marks the older interfaces where readers still meet them. After reading it you can take a model from a PyTorch checkpoint to a profiled, validated quantized deployment on an NVIDIA GPU and name the failure pattern when the result disappoints.
 
@@ -8,7 +8,7 @@ This chapter follows those GPU choices through NVIDIA's software. It maps the st
 
 Five pieces of software carry a quantized model from training to production. **NVIDIA Model Optimizer** (ModelOpt, formerly TensorRT Model Optimizer, installed as `nvidia-modelopt`) is the producer: it inserts quantizers into a PyTorch or ONNX model, calibrates them, applies SmoothQuant, AWQ and related algorithms, runs quantization-aware training, and exports either an ONNX graph with QuantizeLinear/DequantizeLinear (Q/DQ) nodes or a Hugging Face checkpoint with quantized weights and scales. **TensorRT** is the compiler and runtime for general networks: it parses an ONNX graph, fuses operators and Q/DQ pairs into kernels, times candidate kernels on the target GPU, and serializes the result as an **engine** (also called a plan, stored as a `.plan` or `.engine` file). **TensorRT-LLM** is the runtime for large language models. Since its 1.2 and 1.3 releases it is a PyTorch-based library with hand-written attention, GEMM and mixture-of-experts kernels, a paged KV-cache manager and in-flight batching; it loads ModelOpt checkpoints directly and builds no TensorRT engine. **Triton Inference Server** hosts models behind HTTP and gRPC endpoints, with dynamic batching, model versioning and metrics, through a TensorRT backend for engines and a TensorRT-LLM backend for LLMs. **Torch-TensorRT** compiles PyTorch programs through TensorRT without a separate ONNX step.
 
-Underneath sit the kernel libraries: cuBLASLt for GEMMs with FP8 and block-scaled operands, cuDNN for convolutions, and CUTLASS, the template library from which TensorRT and TensorRT-LLM generate many of their fused kernels. `trtexec` builds and benchmarks engines, Polygraphy compares outputs across runtimes and bisects failures, and Nsight Systems and Nsight Compute profile timelines and kernels. Figure 25.1 shows the two paths this chapter follows.
+Underneath sit the kernel libraries: cuBLASLt for GEMMs with FP8 and block-scaled operands, cuDNN for convolutions, and CUTLASS, the template library from which TensorRT and TensorRT-LLM generate many of their fused kernels. `trtexec` builds and benchmarks engines, Polygraphy compares outputs across runtimes and bisects failures, and Nsight Systems and Nsight Compute profile timelines and kernels. Figure 26.1 shows the two paths this chapter follows.
 
 ```text
                     PyTorch or Hugging Face model (FP32/BF16)
@@ -28,7 +28,7 @@ Underneath sit the kernel libraries: cuBLASLt for GEMMs with FP8 and block-scale
            +------> cuBLASLt / cuDNN / CUTLASS kernels on tensor cores <------+
 ```
 
-*Figure 25.1 — The two NVIDIA deployment paths. The quantization decisions are made in ModelOpt on both paths; TensorRT and TensorRT-LLM execute them.*
+*Figure 26.1 — The two NVIDIA deployment paths. The quantization decisions are made in ModelOpt on both paths; TensorRT and TensorRT-LLM execute them.*
 
 The figure carries the chapter's central design fact: on current NVIDIA software, every quantization decision is made before compilation and travels with the model. The ONNX graph records which tensors are INT8 or FP8, with their scales, and which run in FP16; the LLM checkpoint records the format of each layer and the KV cache. TensorRT and TensorRT-LLM honour those decisions and choose only kernels, layouts and fusion. Chapter 8 called this the numerical contract of a quantized graph, and the stack now enforces it end to end.
 
@@ -48,7 +48,7 @@ Pin the container tag in every build and deployment configuration, and build eng
 
 ## The Hardware Execution Model
 
-Chapter 11 described NVIDIA's integer datapaths: `dp4a`, which forms four-way INT8 dot products per thread, and the tensor cores, which multiply whole matrix fragments per warp and accumulate into INT32 or FP32. What a quantized model can gain on a given GPU follows from which operand types its tensor cores accept. Table 25.1 lists the generations that current software supports.
+Chapter 11 described NVIDIA's integer datapaths: `dp4a`, which forms four-way INT8 dot products per thread, and the tensor cores, which multiply whole matrix fragments per warp and accumulate into INT32 or FP32. What a quantized model can gain on a given GPU follows from which operand types its tensor cores accept. Table 26.1 lists the generations that current software supports.
 
 | Generation | Compute capability | Example GPUs | Low-precision tensor-core inputs | Quantization consequence |
 |---|---|---|---|---|
@@ -58,7 +58,7 @@ Chapter 11 described NVIDIA's integer datapaths: `dp4a`, which forms four-way IN
 | Hopper | 9.0 | H100, H200 | FP16, BF16, FP8, INT8 (no INT4 type) | FP8 W8A8 the serving default; W4A16 via mixed-input kernels |
 | Blackwell | 10.0, 10.3, 11.0, 12.0, 12.1 | B200, B300, GB200, Jetson Thor, RTX 50 and RTX PRO series, DGX Spark | adds FP6 and FP4; MXFP8, MXFP6, MXFP4 and NVFP4 block scales applied in hardware | NVFP4 weights and activations; NVFP4 KV cache on data-centre parts |
 
-*Table 25.1 — NVIDIA GPU generations and the low-precision types their tensor cores execute. Compute capability 10.x denotes data-centre Blackwell, 11.0 Jetson Thor and 12.x the workstation and desktop parts.*
+*Table 26.1 — NVIDIA GPU generations and the low-precision types their tensor cores execute. Compute capability 10.x denotes data-centre Blackwell, 11.0 Jetson Thor and 12.x the workstation and desktop parts.*
 
 The table explains most of the recipe choices that follow. INT8 tensor cores span every supported generation, so INT8 W8A8 runs everywhere; FP8 begins at Ada, and native block scaling at Blackwell. Chapter 19 described the formats themselves, including NVFP4's 16-element blocks with E4M3 scales and a per-tensor FP32 scale, and showed that Ada and Hopper apply block scales in software inside the kernel's main loop. The Blackwell parts differ among themselves: TensorRT-LLM's support matrix lists FP8 block scaling, NVFP4 KV caches and INT4 AWQ kernels for compute capability 10.0 and 10.3 but a narrower set for 12.0. NVIDIA's next generation, Rubin (compute capability 10.7), appears in the TensorRT 11.5 support matrix and in TensorRT-LLM's quantization matrix, where its NVFP4 KV cache is limited to specific attention configurations.
 
@@ -74,7 +74,7 @@ Y = s_x s_w \left( X_8 W_8^\top \right),
 
 with the product accumulated in the tensor core and the scale product folded into the epilogue. Chapter 19 noted the precision caveat: Hopper's FP8 tensor-core accumulator keeps only about 14 bits of precision, so kernels for long reductions promote partial sums to FP32 every 128 elements, which is also where block scales are applied. Per-row scales factor out of the product as an outer product in the epilogue, as for INT8.
 
-The peak rates set the ceiling on arithmetic gains. Counting one multiply–accumulate as two operations, an A100 delivers 312 TFLOP/s dense FP16 and 624 TOPS dense INT8, and an H100 SXM about 990 TFLOP/s dense FP16 or BF16 and 1,979 TFLOP/s dense FP8 or TOPS INT8. Each step down in operand width doubles the rate on hardware that supports it, and the 2:4 structured sparsity of Ampere and later doubles it again for weights pruned to two non-zeros in every four. These figures apply only to compute-bound layers. Chapter 1 placed a kernel on the roofline by its arithmetic intensity, and Chapter 23 computed that on an H100-class GPU a BF16 linear layer of the running example turns compute-bound at about 295 tokens per step; below that, the gain comes from moving fewer bytes, and the INT8 or FP8 arithmetic rate is irrelevant.
+The peak rates set the ceiling on arithmetic gains. Counting one multiply–accumulate as two operations, an A100 delivers 312 TFLOP/s dense FP16 and 624 TOPS dense INT8, and an H100 SXM about 990 TFLOP/s dense FP16 or BF16 and 1,979 TFLOP/s dense FP8 or TOPS INT8. Each step down in operand width doubles the rate on hardware that supports it, and the 2:4 structured sparsity of Ampere and later doubles it again for weights pruned to two non-zeros in every four. These figures apply only to compute-bound layers. Chapter 1 placed a kernel on the roofline by its arithmetic intensity, and Chapter 24 computed that on an H100-class GPU a BF16 linear layer of the running example turns compute-bound at about 295 tokens per step; below that, the gain comes from moving fewer bytes, and the INT8 or FP8 arithmetic rate is irrelevant.
 
 Weight-only formats use **mixed-input** kernels: the GEMM loads INT4 or NVFP4 weights, converts them to FP16, BF16 or FP8 in registers, and runs the tensor-core instruction on the converted fragment (Chapter 20). These kernels exist for every generation from Ampere onward, which is how Hopper, whose tensor cores have no INT4 type, runs W4A16 and W4A8. TensorRT-LLM 1.3 added a Marlin-based W4A16 path for NVFP4 weights, so NVFP4 checkpoints also run on Hopper and Ada at weight-only speed.
 
@@ -84,7 +84,7 @@ Tensor-core kernels need aligned shapes: dimensions that are multiples of 16 ele
 
 ModelOpt implements the production methods of Parts III and IV as PyTorch module replacements. `mtq.quantize` walks the model, replaces each supported layer (linear, convolution, attention matrix multiplies) with a quantized version that carries **TensorQuantizer** modules on its inputs, weights and optionally outputs, runs a user-supplied `forward_loop` over calibration data to collect statistics, and computes the scales. The quantizers are the fake-quantization nodes of Chapter 14: the model stays in floating point and reproduces the deployed grid, so the same object serves evaluation, QAT and export. Calibration algorithms are selected per configuration: `max` (absmax, the MinMax observer of Chapter 12) is the default, SmoothQuant and AWQ variants run their own searches (Chapters 18 and 21), and entropy calibration is available on the ONNX path.
 
-Each configuration is a dictionary with an algorithm entry and a `quant_cfg` list. Each entry in the list matches quantizers by a wildcard on their names (`*weight_quantizer`, `*lm_head*`) and sets their format, axis, block sizes or enable flag; entries apply in order, so a later entry overrides an earlier one. Older releases wrote `quant_cfg` as a dictionary keyed by the wildcard, a form that release 0.49 still accepts with a deprecation warning, so code that edits a configuration must match the installed release. The predefined configurations cover the recipes in Table 25.2.
+Each configuration is a dictionary with an algorithm entry and a `quant_cfg` list. Each entry in the list matches quantizers by a wildcard on their names (`*weight_quantizer`, `*lm_head*`) and sets their format, axis, block sizes or enable flag; entries apply in order, so a later entry overrides an earlier one. Older releases wrote `quant_cfg` as a dictionary keyed by the wildcard, a form that release 0.49 still accepts with a deprecation warning, so code that edits a configuration must match the installed release. The predefined configurations cover the recipes in Table 26.2.
 
 | Configuration | Weights | Activations | Algorithm | Target generations |
 |---|---|---|---|---|
@@ -95,9 +95,9 @@ Each configuration is a dictionary with an algorithm entry and a `quant_cfg` lis
 | `W4A8_AWQ_BETA_CFG` | INT4 block-wise | FP8 per tensor (W4A8) | AWQ | Ada, Hopper |
 | `NVFP4_DEFAULT_CFG` | NVFP4 (16-element blocks, E4M3 scales) | NVFP4, dynamic block scales | max | Blackwell to serve; any GPU to calibrate |
 
-*Table 25.2 — Predefined ModelOpt configurations and their formats. The KV-cache configurations `FP8_KV_CFG` and `NVFP4_KV_CFG` carry no algorithm of their own and are merged into an LLM configuration to quantize the cache.*
+*Table 26.2 — Predefined ModelOpt configurations and their formats. The KV-cache configurations `FP8_KV_CFG` and `NVFP4_KV_CFG` carry no algorithm of their own and are merged into an LLM configuration to quantize the cache.*
 
-The table follows the hardware of Table 25.1. ModelOpt's own guidance repeats the roofline argument of Chapter 23: at batch sizes of about 4 or fewer, INT4 AWQ or W4A8 wins because decode is memory-bound; at 16 or more, FP8 comes first and W4A8 second; on Ampere and older, INT4 AWQ or INT8 SmoothQuant. NVFP4 calibration runs on any recent GPU, but the resulting checkpoint is served only on Blackwell.
+The table follows the hardware of Table 26.1. ModelOpt's own guidance repeats the roofline argument of Chapter 24: at batch sizes of about 4 or fewer, INT4 AWQ or W4A8 wins because decode is memory-bound; at 16 or more, FP8 comes first and W4A8 second; on Ampere and older, INT4 AWQ or INT8 SmoothQuant. NVFP4 calibration runs on any recent GPU, but the resulting checkpoint is served only on Blackwell.
 
 Two companion features complete the toolkit. **AutoCast** (`python -m modelopt.onnx.autocast`) converts an FP32 ONNX graph to FP16 or BF16, keeping numerically sensitive nodes in FP32 by rule; TensorRT 11 needs this step for any FP16 model, because it no longer lowers precision by itself. **AutoQuantize** searches per-layer formats under an effective-bits budget, an automated form of the sensitivity-driven mixed precision of Chapter 15. ModelOpt also provides 2:4 sparsification (`modelopt.torch.sparsity`, imported as `mts`), with SparseGPT-style and magnitude-based modes; sparsified weights need fine-tuning to recover accuracy, and the sparse tensor-core speedup applies only to the GEMMs whose weights obey the pattern.
 
@@ -105,7 +105,7 @@ Two companion features complete the toolkit. **AutoCast** (`python -m modelopt.o
 
 The CNN path has two entry points. **ONNX PTQ** starts from an exported FP32 ONNX model and a file of calibration inputs and writes a Q/DQ graph; it needs no PyTorch code and replaces the INT8 calibrators that TensorRT removed. **PyTorch PTQ** quantizes the model in PyTorch with `mtq.quantize` and exports the fake-quantized model to ONNX, which is the path to take when the same model also goes through QAT.
 
-Both need calibration data preprocessed exactly as in training. Listing 25.1 builds the calibration file for ONNX PTQ from a folder of images. The preprocessing function is the single source of truth: the same function must feed calibration, evaluation and the serving client, because a scale calibrated on one normalization and served on another is the Calibration Drift of Chapter 16 created by the pipeline itself.
+Both need calibration data preprocessed exactly as in training. Listing 26.1 builds the calibration file for ONNX PTQ from a folder of images. The preprocessing function is the single source of truth: the same function must feed calibration, evaluation and the serving client, because a scale calibrated on one normalization and served on another is the Calibration Drift of Chapter 16 created by the pipeline itself.
 
 ```python
 import numpy as np
@@ -128,7 +128,7 @@ def make_calibration_npz(image_dir, out_path, n_samples=512, input_name="input")
     return batch.shape
 ```
 
-*Listing 25.1 — Building an ONNX PTQ calibration file with the training preprocessing. Full code: `code/ch25/make_calib_data.py`.*
+*Listing 26.1 — Building an ONNX PTQ calibration file with the training preprocessing. Full code: `code/ch26/make_calib_data.py`.*
 
 A few hundred images suffice for most CNNs (Chapter 12), drawn from the production distribution. With the file in place, ModelOpt's ONNX quantizer writes the Q/DQ model. Run it after exporting the FP32 ONNX graph; `--quantize_mode` selects INT8 or FP8, `--calibration_method` selects entropy (the default for INT8 and FP8) or max, and `--high_precision_dtype` sets the type of every unquantized tensor.
 
@@ -144,7 +144,7 @@ python -m modelopt.onnx.quantization \
 
 The `--op_types_to_exclude` and `--nodes_to_exclude` options (the latter accepts regular expressions) keep sensitive operators in high precision, which is how a sensitivity sweep's result (Chapter 15) reaches the graph. Without `--calibration_data_path` the tool calibrates on random data, which produces a graph valid for timing and meaningless for accuracy.
 
-The PyTorch entry point is Listing 25.2. It quantizes a torchvision model with one of the predefined configurations, calibrates it with a forward loop, checks accuracy in PyTorch before any compilation, and exports ONNX; the exported graph contains QuantizeLinear and DequantizeLinear nodes wherever the model carries active quantizers.
+The PyTorch entry point is Listing 26.2. It quantizes a torchvision model with one of the predefined configurations, calibrates it with a forward loop, checks accuracy in PyTorch before any compilation, and exports ONNX; the exported graph contains QuantizeLinear and DequantizeLinear nodes wherever the model carries active quantizers.
 
 ```python
 import torch, torchvision
@@ -171,7 +171,7 @@ def quantize_and_export(calib_loader, eval_fn, out_path, cfg=mtq.INT8_DEFAULT_CF
     return model
 ```
 
-*Listing 25.2 — PyTorch PTQ with ModelOpt and export to a Q/DQ ONNX graph. Full code: `code/ch25/modelopt_ptq_cnn.py`.*
+*Listing 26.2 — PyTorch PTQ with ModelOpt and export to a Q/DQ ONNX graph. Full code: `code/ch26/modelopt_ptq_cnn.py`.*
 
 The export uses PyTorch's TorchScript-based exporter, which lowers each quantizer to a QuantizeLinear/DequantizeLinear pair. PyTorch 2.9 made the Dynamo-based exporter the default, so the listing passes `dynamo=False`. ModelOpt's own examples make the same call through the helper `get_onnx_bytes_and_metadata` in `modelopt.torch._deploy.utils`, which also handles FP8 convolutions, NVFP4 and MXFP8 quantizers and an optional Dynamo export; use it for anything beyond an INT8 model.
 
@@ -179,7 +179,7 @@ The simulated accuracy printed in the listing is the middle term of Chapter 16's
 
 ### QAT and Sparsity
 
-When PTQ misses the budget, QAT continues from the calibrated model of Listing 25.2: the quantizers are already in place, and an ordinary training loop with a learning rate of about 1% of the original schedule's final value fine-tunes the weights through them (Chapter 14 covers the straight-through estimator and the schedule). A few epochs usually suffice for CNNs. Export is the same `torch.onnx.export` call, because the quantizers export as Q/DQ nodes whether their scales came from calibration or training. ModelOpt also provides quantization-aware distillation, which trains the quantized model against the float model's outputs, the preferred QAT form for LLMs.
+When PTQ misses the budget, QAT continues from the calibrated model of Listing 26.2: the quantizers are already in place, and an ordinary training loop with a learning rate of about 1% of the original schedule's final value fine-tunes the weights through them (Chapter 14 covers the straight-through estimator and the schedule). A few epochs usually suffice for CNNs. Export is the same `torch.onnx.export` call, because the quantizers export as Q/DQ nodes whether their scales came from calibration or training. ModelOpt also provides quantization-aware distillation, which trains the quantized model against the float model's outputs, the preferred QAT form for LLMs.
 
 Sparsification follows the same pattern: `mts.sparsify` with a calibration data loader prunes each eligible weight to the 2:4 pattern, fine-tuning restores accuracy, and quantization is applied afterwards on the sparse model. TensorRT uses sparse tensor-core kernels only for weights that already satisfy the pattern, and only when sparse weights are enabled at build time (`BuilderFlag.SPARSE_WEIGHTS`; trtexec's `--sparsity` option is deprecated). The build log reports which layers qualified.
 
@@ -199,7 +199,7 @@ The consequence for diagnosis is a shift between the patterns of Chapter 16. Und
 
 TensorRT processes a Q/DQ graph with two kinds of rewrite. **Q/DQ propagation** moves DequantizeLinear nodes later and QuantizeLinear nodes earlier through operators that commute with quantization: the scale-preserving operators of Chapter 8 such as reshape, transpose, slice, concatenation and max pooling. The goal is to bring each DQ directly in front of a GEMM or convolution and each Q directly behind one. **Q/DQ fusion** then absorbs the DQ nodes on the weights and activation inputs into the kernel, which reads INT8 codes, and absorbs the following Q node into its epilogue, which writes INT8 codes using the requantization of Chapter 9: the output scale becomes part of the epilogue multiplier. Weight Q/DQ pairs are folded at build time, so the engine stores INT8 or FP8 weights.
 
-Figure 25.2 shows the result for the Part II block `Linear1 → ReLU → Linear2` as a Q/DQ graph and as the engine TensorRT builds from it.
+Figure 26.2 shows the result for the Part II block `Linear1 → ReLU → Linear2` as a Q/DQ graph and as the engine TensorRT builds from it.
 
 ```text
 ONNX graph (explicit Q/DQ):
@@ -214,7 +214,7 @@ TensorRT engine after propagation and fusion:
       [INT8 GEMM2 + bias, dequantize to FP16] --> y
 ```
 
-*Figure 25.2 — Q/DQ lowering in TensorRT for the Part II block. Weight Q/DQ pairs fold into stored INT8 weights; activation pairs become the input quantize and the epilogue requantization.*
+*Figure 26.2 — Q/DQ lowering in TensorRT for the Part II block. Weight Q/DQ pairs fold into stored INT8 weights; activation pairs become the input quantize and the epilogue requantization.*
 
 The figure shows why Q/DQ placement decides performance. The ReLU sits between the GEMM and the next Q, so it fuses into the epilogue as a clamp (Chapter 9). A DQ placed between GEMM1 and the ReLU, or a Q placed after an operator that TensorRT cannot fuse, splits the chain: GEMM1 writes FP16, a separate ReLU kernel runs, and a separate quantize kernel follows, so two extra kernels and two extra tensor round trips replace one epilogue. The engine still produces correct output and runs slower, sometimes slower than the FP16 engine. TensorRT's placement rules are therefore the fusion rules of Chapter 10: quantize the inputs of GEMMs and convolutions, leave the outputs of the fused activation unquantized until the next weighted layer's input, give both inputs of a residual add the same scale where the add should run in INT8 (Chapter 9 explains why merges need aligned scales), and let ModelOpt's exporter place the nodes, because it follows these rules. When a hand-edited or third-party graph violates them, `onnx-graphsurgeon` can move the nodes.
 
@@ -243,7 +243,7 @@ trtexec --loadEngine=resnet50.int8.plan --shapes=input:16x3x224x224 \
     --warmUp=500 --duration=10 --dumpProfile
 ```
 
-Many scripts and articles still use the TensorRT 8 and 10 options. Table 25.3 maps them onto the current interface.
+Many scripts and articles still use the TensorRT 8 and 10 options. Table 26.3 maps them onto the current interface.
 
 | Option (TensorRT 10.x and older) | Status in TensorRT 11 | Replacement |
 |---|---|---|
@@ -260,15 +260,15 @@ Many scripts and articles still use the TensorRT 8 and 10 options. Table 25.3 ma
 | `--plugins=<lib>` | Deprecated | `--staticPlugins` or `--dynamicPlugins` |
 | `--sparsity` | Deprecated | `polygraphy surgeon prune`, then build with sparse weights enabled |
 
-*Table 25.3 — Legacy trtexec options and their TensorRT 11 replacements.*
+*Table 26.3 — Legacy trtexec options and their TensorRT 11 replacements.*
 
 The pattern in the table is uniform: every option that let the builder decide a numerical question has moved into ModelOpt and the graph, and the builder keeps the options that concern shapes, memory, caching and benchmarking. An old `--int8` build without a calibration cache calibrated on random data; its throughput was real and its accuracy meaningless, and benchmarks quoted from such builds deserve that caveat.
 
 ### If You Are on TensorRT 10
 
-TensorRT 10.x remains common in production, in fleets whose containers are pinned to it and on GPUs older than Turing, which TensorRT 11 does not support. Everything in this chapter applies there with one addition: pass `--stronglyTyped` to trtexec, or the `STRONGLY_TYPED` network-creation flag in Python (Listing 25.3 does so), and the Q/DQ graph from ModelOpt builds exactly as on 11. Without that flag a 10.x build is weakly typed, and the precision flags govern every layer outside a Q/DQ pair: such layers run in FP32 unless `--fp16` is given, and the builder may move a layer between precisions on timing alone.
+TensorRT 10.x remains common in production, in fleets whose containers are pinned to it and on GPUs older than Turing, which TensorRT 11 does not support. Everything in this chapter applies there with one addition: pass `--stronglyTyped` to trtexec, or the `STRONGLY_TYPED` network-creation flag in Python (Listing 26.3 does so), and the Q/DQ graph from ModelOpt builds exactly as on 11. Without that flag a 10.x build is weakly typed, and the precision flags govern every layer outside a Q/DQ pair: such layers run in FP32 unless `--fp16` is given, and the builder may move a layer between precisions on timing alone.
 
-Pipelines that still use implicit calibration, deprecated since 10.1, rely on three objects. A calibrator class derived from `trt.IInt8EntropyCalibrator2` (or the MinMax variant) feeds preprocessed batches through `get_batch` and stores the result through `write_calibration_cache`. The **calibration cache** is a small text file of per-tensor scales keyed by tensor name; trtexec's `--calib` option reads it so later builds skip calibration, and since trtexec itself calibrates only on random data, the cache must come from the Python calibrator. And the precision flags `--int8 --fp16` let the builder choose per layer. The cache is valid only for the exact graph and preprocessing that produced it: delete it whenever either changes, because a stale cache loads silently and produces Graph Mismatch or Calibration Drift. To audit a weakly typed build, export the layer information and compare its data types with the intended precision; to pin a layer, combine `--layerPrecisions` with `--precisionConstraints=obey`, which makes the build fail where the requested precision has no kernel. Migrating such a pipeline means replacing the calibrator with ModelOpt ONNX PTQ on the same calibration images (Listing 25.1), which also makes the build ready for TensorRT 11. Until then, the first command below rebuilds an implicit INT8 engine from an existing cache with this chapter's dynamic profile; the second keeps the final classifier in FP16.
+Pipelines that still use implicit calibration, deprecated since 10.1, rely on three objects. A calibrator class derived from `trt.IInt8EntropyCalibrator2` (or the MinMax variant) feeds preprocessed batches through `get_batch` and stores the result through `write_calibration_cache`. The **calibration cache** is a small text file of per-tensor scales keyed by tensor name; trtexec's `--calib` option reads it so later builds skip calibration, and since trtexec itself calibrates only on random data, the cache must come from the Python calibrator. And the precision flags `--int8 --fp16` let the builder choose per layer. The cache is valid only for the exact graph and preprocessing that produced it: delete it whenever either changes, because a stale cache loads silently and produces Graph Mismatch or Calibration Drift. To audit a weakly typed build, export the layer information and compare its data types with the intended precision; to pin a layer, combine `--layerPrecisions` with `--precisionConstraints=obey`, which makes the build fail where the requested precision has no kernel. Migrating such a pipeline means replacing the calibrator with ModelOpt ONNX PTQ on the same calibration images (Listing 26.1), which also makes the build ready for TensorRT 11. Until then, the first command below rebuilds an implicit INT8 engine from an existing cache with this chapter's dynamic profile; the second keeps the final classifier in FP16.
 
 ```bash
 trtexec --onnx=resnet50.onnx --int8 --fp16 --calib=resnet50.calib.cache \
@@ -280,7 +280,7 @@ trtexec --onnx=resnet50.onnx --int8 --fp16 --calib=resnet50.calib.cache \
 
 ### The Builder and Runtime APIs
 
-Production pipelines build engines from Python, where the build can be versioned with the rest of the CI code. Listing 25.3 builds a strongly typed engine from a Q/DQ ONNX file with one optimization profile and a persistent timing cache. On TensorRT 10.x it passes the strongly typed creation flag; on 11 the flag is the default.
+Production pipelines build engines from Python, where the build can be versioned with the rest of the CI code. Listing 26.3 builds a strongly typed engine from a Q/DQ ONNX file with one optimization profile and a persistent timing cache. On TensorRT 10.x it passes the strongly typed creation flag; on 11 the flag is the default.
 
 ```python
 import os
@@ -310,11 +310,11 @@ def build_engine(onnx_path, plan_path, cache_path, name="input",
     open(cache_path, "wb").write(config.get_timing_cache().serialize())
 ```
 
-*Listing 25.3 — Building a strongly typed engine from a Q/DQ ONNX graph with a persistent timing cache. Full code: `code/ch25/build_engine.py`.*
+*Listing 26.3 — Building a strongly typed engine from a Q/DQ ONNX graph with a persistent timing cache. Full code: `code/ch26/build_engine.py`.*
 
 The listing contains no precision setting, no calibrator and no per-layer override, which is the point of strong typing: the ONNX file fully determines the engine's numerics, and the builder chooses only kernels. Two engines built from the same ONNX file on the same GPU and container with the same timing cache select the same tactics.
 
-The runtime API addresses every input and output by tensor name. TensorRT 10 removed the binding-index API (`get_binding_index`, `execute_v2` with a bindings list, `num_bindings`); the current API enumerates I/O tensors, sets input shapes on the execution context, binds device addresses by name and enqueues on a CUDA stream. Listing 25.4 runs an engine with PyTorch tensors as device buffers.
+The runtime API addresses every input and output by tensor name. TensorRT 10 removed the binding-index API (`get_binding_index`, `execute_v2` with a bindings list, `num_bindings`); the current API enumerates I/O tensors, sets input shapes on the execution context, binds device addresses by name and enqueues on a CUDA stream. Listing 26.4 runs an engine with PyTorch tensors as device buffers.
 
 ```python
 import tensorrt as trt
@@ -343,9 +343,9 @@ def run_engine(plan_path, inputs):
     return outputs
 ```
 
-*Listing 25.4 — Running a TensorRT engine through the name-based tensor API. Full code: `code/ch25/run_engine.py`.*
+*Listing 26.4 — Running a TensorRT engine through the name-based tensor API. Full code: `code/ch26/run_engine.py`.*
 
-Two facts about the engine interface matter for the serving layer. The I/O tensor names come from the ONNX export (`input_names` and `output_names` in Listing 25.2), and every client and server configuration must use them verbatim. The I/O types also come from the graph: a quantized engine usually takes FP32 or FP16 input and quantizes it in its first kernel, so clients send floating-point tensors and never quantize on the host.
+Two facts about the engine interface matter for the serving layer. The I/O tensor names come from the ONNX export (`input_names` and `output_names` in Listing 26.2), and every client and server configuration must use them verbatim. The I/O types also come from the graph: a quantized engine usually takes FP32 or FP16 input and quantizes it in its first kernel, so clients send floating-point tensors and never quantize on the host.
 
 ### Unsupported Operators and Plugins
 
@@ -402,16 +402,16 @@ docker run --gpus all --rm -p 8000:8000 -p 8001:8001 -p 8002:8002 \
     tritonserver --model-repository=/models --log-verbose=1
 ```
 
-The server's model table must show `READY` for every model; `UNAVAILABLE` comes with the reason in the log, usually a name or shape mismatch or an engine built for another GPU or TensorRT version. Before taking traffic, compare the served output with the local engine on the same inputs. Triton adds batching, serialization and a configuration layer between the client and the engine, and each can corrupt results without failing the request. Listing 25.5 performs that parity check.
+The server's model table must show `READY` for every model; `UNAVAILABLE` comes with the reason in the log, usually a name or shape mismatch or an engine built for another GPU or TensorRT version. Before taking traffic, compare the served output with the local engine on the same inputs. Triton adds batching, serialization and a configuration layer between the client and the engine, and each can corrupt results without failing the request. Listing 26.5 performs that parity check.
 
 ```python
 import numpy as np
 import torch
 import tritonclient.http as httpclient
-from run_engine import run_engine                       # Listing 25.4
+from run_engine import run_engine                       # Listing 26.4
 
 def triton_parity(plan_path, model_name, x, url="localhost:8000", tol=1e-5):
-    """x: float32 array [N, 3, 224, 224] preprocessed with PREPROCESS (Listing 25.1)."""
+    """x: float32 array [N, 3, 224, 224] preprocessed with PREPROCESS (Listing 26.1)."""
     local = run_engine(plan_path, {"input": torch.from_numpy(x).cuda()})["output"].cpu().numpy()
     client = httpclient.InferenceServerClient(url)
     inp = httpclient.InferInput("input", list(x.shape), "FP32")
@@ -423,7 +423,7 @@ def triton_parity(plan_path, model_name, x, url="localhost:8000", tol=1e-5):
     return diff, top1
 ```
 
-*Listing 25.5 — Parity check between a local TensorRT engine and the same engine served by Triton. Full code: `code/ch25/triton_parity.py`.*
+*Listing 26.5 — Parity check between a local TensorRT engine and the same engine served by Triton. Full code: `code/ch26/triton_parity.py`.*
 
 The served and local outputs should agree to rounding, because the same engine runs both. A difference larger than that points at the serving path: a client that preprocesses differently, a batch dimension added twice, or a model directory that holds a different engine version.
 
@@ -447,7 +447,7 @@ scripts/huggingface_example.sh --model <hf_model_or_path> --quant nvfp4 --kv_cac
 scripts/huggingface_example.sh --model <hf_model_or_path> --quant int4_awq
 ```
 
-Pipelines that need control over the calibration data or the excluded layers call ModelOpt directly. Listing 25.6 quantizes the running example's model class to FP8 with an FP8 KV cache, the starting scheme Chapter 23 chose for the H100, using domain prompts for calibration, and exports the checkpoint.
+Pipelines that need control over the calibration data or the excluded layers call ModelOpt directly. Listing 26.6 quantizes the running example's model class to FP8 with an FP8 KV cache, the starting scheme Chapter 24 chose for the H100, using domain prompts for calibration, and exports the checkpoint.
 
 ```python
 import torch
@@ -473,13 +473,13 @@ def quantize_llm(model_id, prompts, export_dir, w_cfg=mtq.FP8_DEFAULT_CFG, kv_cf
         export_hf_checkpoint(model, export_dir=export_dir)  # safetensors + hf_quant_config.json
 ```
 
-*Listing 25.6 — FP8 W8A8 with FP8 KV-cache quantization of a Hugging Face LLM in ModelOpt and export of a unified checkpoint. Full code: `code/ch25/modelopt_llm_ptq.py`.*
+*Listing 26.6 — FP8 W8A8 with FP8 KV-cache quantization of a Hugging Face LLM in ModelOpt and export of a unified checkpoint. Full code: `code/ch26/modelopt_llm_ptq.py`.*
 
-Swapping the two configuration arguments for `NVFP4_DEFAULT_CFG` and `NVFP4_KV_CFG` produces the Blackwell variant of Chapter 23's walkthrough, and `INT4_AWQ_CFG` the single-user W4A16 variant. The calibration prompts carry Chapter 23's advice: take them from the serving domain and include long ones, because the static per-layer `k_scale` and `v_scale` of the KV cache (Chapter 22) are calibrated on them, and Calibration Drift in those scales appears only at the positions short prompts never reach. NVIDIA also publishes pre-quantized checkpoints in these formats on Hugging Face.
+Swapping the two configuration arguments for `NVFP4_DEFAULT_CFG` and `NVFP4_KV_CFG` produces the Blackwell variant of Chapter 24's walkthrough, and `INT4_AWQ_CFG` the single-user W4A16 variant. The calibration prompts carry Chapter 24's advice: take them from the serving domain and include long ones, because the static per-layer `k_scale` and `v_scale` of the KV cache (Chapter 22) are calibrated on them, and Calibration Drift in those scales appears only at the positions short prompts never reach. NVIDIA also publishes pre-quantized checkpoints in these formats on Hugging Face.
 
 ### Recipes by GPU
 
-TensorRT-LLM's support matrix in December 2026 decides which of Chapter 23's schemes each generation can serve. Table 25.4 summarises it.
+TensorRT-LLM's support matrix in December 2026 decides which of Chapter 24's schemes each generation can serve. Table 26.4 summarises it.
 
 | GPU | FP8 W8A8 (per tensor) | FP8 block or row-wise | NVFP4 / MXFP4 | INT4 AWQ or GPTQ | KV cache |
 |---|---|---|---|---|---|
@@ -489,9 +489,9 @@ TensorRT-LLM's support matrix in December 2026 decides which of Chapter 23's sch
 | Ada Lovelace | Yes | No | W4A16 NVFP4 via Marlin | W4A16, W4A8 | FP8 |
 | Ampere | No | No | No | W4A16 | FP8 |
 
-*Table 25.4 — Quantization formats served by TensorRT-LLM's PyTorch backend, by GPU generation (support matrix of December 2026).*
+*Table 26.4 — Quantization formats served by TensorRT-LLM's PyTorch backend, by GPU generation (support matrix of December 2026).*
 
-The table reproduces Chapter 23's hardware table in software, with two gaps worth knowing. INT8 W8A8 with SmoothQuant, Chapter 23's prefill-heavy recipe for Ampere, belonged to the removed TensorRT backend and is absent from the current matrix; on Ampere, TensorRT-LLM serves W4A16 with an FP8 KV cache, and INT8 W8A8 for LLMs runs in vLLM (compressed-tensors INT8 checkpoints from llm-compressor, Appendix A) or as a TensorRT engine from a Q/DQ graph. INT8 KV caches are likewise absent; FP8 storage with conversion inside the attention kernel serves every generation from Ampere onward.
+The table reproduces Chapter 24's hardware table in software, with two gaps worth knowing. INT8 W8A8 with SmoothQuant, Chapter 24's prefill-heavy recipe for Ampere, belonged to the removed TensorRT backend and is absent from the current matrix; on Ampere, TensorRT-LLM serves W4A16 with an FP8 KV cache, and INT8 W8A8 for LLMs runs in vLLM (compressed-tensors INT8 checkpoints from llm-compressor, Appendix A) or as a TensorRT engine from a Q/DQ graph. INT8 KV caches are likewise absent; FP8 storage with conversion inside the attention kernel serves every generation from Ampere onward.
 
 ### Serving and the KV Cache
 
@@ -501,13 +501,13 @@ The `LLM` object loads a checkpoint, reads its quantization configuration and se
 from tensorrt_llm import LLM, SamplingParams
 from tensorrt_llm.llmapi import KvCacheConfig
 
-llm = LLM(model="./llama-8b-fp8",                      # unified checkpoint from Listing 25.6
+llm = LLM(model="./llama-8b-fp8",                      # unified checkpoint from Listing 26.6
           kv_cache_config=KvCacheConfig(dtype="fp8", free_gpu_memory_fraction=0.85))
 out = llm.generate(["Explain per-channel scales."], SamplingParams(max_tokens=128))
 print(out[0].outputs[0].text)
 ```
 
-`free_gpu_memory_fraction` gives the KV pool that share of the memory left after weights and activations, and it decides concurrency. For the running example on an 80 GB H100, Chapter 23 computed 8.0 GB of FP8 weights and 64 KiB of FP8 cache per token; with about 60 GB in the pool, the server holds roughly 900,000 cached tokens, which covers the 16 sequences of 32,768 tokens in that walkthrough with room for in-flight prefill. The same deployment as an OpenAI-compatible endpoint uses `trtllm-serve`, with the capacity limits that bound the scheduler set on the command line:
+`free_gpu_memory_fraction` gives the KV pool that share of the memory left after weights and activations, and it decides concurrency. For the running example on an 80 GB H100, Chapter 24 computed 8.0 GB of FP8 weights and 64 KiB of FP8 cache per token; with about 60 GB in the pool, the server holds roughly 900,000 cached tokens, which covers the 16 sequences of 32,768 tokens in that walkthrough with room for in-flight prefill. The same deployment as an OpenAI-compatible endpoint uses `trtllm-serve`, with the capacity limits that bound the scheduler set on the command line:
 
 ```bash
 trtllm-serve ./llama-8b-fp8 --host 0.0.0.0 --port 8000 \
@@ -516,7 +516,7 @@ trtllm-serve ./llama-8b-fp8 --host 0.0.0.0 --port 8000 \
     --tp_size 1 --config extra_options.yaml
 ```
 
-`--max_num_tokens` caps the tokens processed in one step across prefill chunks and decode, which bounds the activation memory and the step latency; `--max_seq_len` caps prompt plus output per request; the YAML file passed through `--config` sets any other LLM API argument. Benchmark with `trtllm-bench` on representative prompt and output lengths, and report time to first token and inter-token latency separately: the weight format moves the first and the KV format the second (Chapter 23).
+`--max_num_tokens` caps the tokens processed in one step across prefill chunks and decode, which bounds the activation memory and the step latency; `--max_seq_len` caps prompt plus output per request; the YAML file passed through `--config` sets any other LLM API argument. Benchmark with `trtllm-bench` on representative prompt and output lengths, and report time to first token and inter-token latency separately: the weight format moves the first and the KV format the second (Chapter 24).
 
 ### Triton for LLMs
 
@@ -545,11 +545,11 @@ Models that exceed one GPU, or latency targets that one GPU misses, use parallel
 
 ## Validation, Profiling and Troubleshooting
 
-Chapter 16's diagnostic order applies to the NVIDIA stack unchanged, and each step has a tool. The three-way comparison uses the float PyTorch model, the ModelOpt simulated model and the TensorRT engine or TensorRT-LLM deployment. The runtime-graph step uses the engine's layer information. Numerical localisation uses Polygraphy on the TensorRT path and Chapter 23's KL and agreement measurement (Listing 23.1) on the LLM path.
+Chapter 16's diagnostic order applies to the NVIDIA stack unchanged, and each step has a tool. The three-way comparison uses the float PyTorch model, the ModelOpt simulated model and the TensorRT engine or TensorRT-LLM deployment. The runtime-graph step uses the engine's layer information. Numerical localisation uses Polygraphy on the TensorRT path and Chapter 24's KL and agreement measurement (Listing 24.1) on the LLM path.
 
 ### Correctness with Polygraphy
 
-Polygraphy runs the same inputs through several backends and compares their outputs. Run it in three stages, because each stage isolates one cause. First, the FP32 ONNX graph in ONNX Runtime against a TensorRT build of the same graph: a failure here is an export or parser problem, independent of quantization. Second, the Q/DQ graph in ONNX Runtime, which executes Q/DQ nodes literally and is therefore a reference for the simulated numerics, against the TensorRT engine built from it: a failure here is an implementation difference in TensorRT's fused kernels or a graph that TensorRT lowered differently. Third, the task metric of the engine against the simulated model's metric from Listing 25.2. The commands for the first two stages use real preprocessed inputs, loaded through a data-loader script that calls the preprocessing of Listing 25.1:
+Polygraphy runs the same inputs through several backends and compares their outputs. Run it in three stages, because each stage isolates one cause. First, the FP32 ONNX graph in ONNX Runtime against a TensorRT build of the same graph: a failure here is an export or parser problem, independent of quantization. Second, the Q/DQ graph in ONNX Runtime, which executes Q/DQ nodes literally and is therefore a reference for the simulated numerics, against the TensorRT engine built from it: a failure here is an implementation difference in TensorRT's fused kernels or a graph that TensorRT lowered differently. Third, the task metric of the engine against the simulated model's metric from Listing 26.2. The commands for the first two stages use real preprocessed inputs, loaded through a data-loader script that calls the preprocessing of Listing 26.1:
 
 ```bash
 polygraphy run resnet50.onnx --onnxrt --trt --atol 1e-3 --rtol 1e-3 \
@@ -558,7 +558,7 @@ polygraphy run resnet50.int8.onnx --onnxrt --trt --atol 5e-2 --rtol 5e-2 \
     --data-loader-script calib_loader.py --save-outputs int8_outputs.json
 ```
 
-The tolerances express what each stage should achieve. Stage one compares two float implementations, which agree to about \\(10^{-3}\\) on FP32 logits. Stage two compares two implementations of the same quantized graph that differ in accumulation order and in where fused epilogues round (Chapter 9 explains why runtimes agree only to within one code), so element-wise differences of a few hundredths are normal, and output-level agreement (top-1 match for classifiers, box overlap for detectors) is the better judge. For LLMs, next-token KL divergence and top-1 agreement (Listing 23.1) replace element-wise logit tolerances.
+The tolerances express what each stage should achieve. Stage one compares two float implementations, which agree to about \\(10^{-3}\\) on FP32 logits. Stage two compares two implementations of the same quantized graph that differ in accumulation order and in where fused epilogues round (Chapter 9 explains why runtimes agree only to within one code), so element-wise differences of a few hundredths are normal, and output-level agreement (top-1 match for classifiers, box overlap for detectors) is the better judge. For LLMs, next-token KL divergence and top-1 agreement (Listing 24.1) replace element-wise logit tolerances.
 
 When stage two fails, localise the first divergent tensor. Marking every tensor as an output (`'*'`, which replaced the older `mark all` in Polygraphy 0.50) compares the backends layer by layer, at the cost of disabling most fusions in the TensorRT build, so it localises numerics and says nothing about the fused engine's performance. When the failure only appears in the fused engine, `polygraphy debug reduce` bisects the graph to the smallest subgraph that still fails the check command; fold constants first, as its documentation recommends, so that the bisection works on the graph TensorRT sees. Use a Polygraphy release that supports TensorRT 11 (0.50 or later, and 0.53 or later for `inspect capability`); with TensorRT 11 Polygraphy always builds strongly typed networks and rejects its own `--fp16`, `--int8` and calibration options.
 
@@ -599,7 +599,7 @@ The `ncu` capture profiles individual kernels: achieved DRAM bandwidth against t
 
 ### Failure Patterns on the NVIDIA Stack
 
-Table 25.5 maps the symptoms seen on NVIDIA deployments onto Chapter 16's canonical patterns, with the check that confirms each and the fix that the stack offers. Chapter 23's table of LLM-specific symptoms applies to TensorRT-LLM unchanged and is not repeated here.
+Table 26.5 maps the symptoms seen on NVIDIA deployments onto Chapter 16's canonical patterns, with the check that confirms each and the fix that the stack offers. Chapter 24's table of LLM-specific symptoms applies to TensorRT-LLM unchanged and is not repeated here.
 
 | Symptom | Pattern | Confirming check | Fix on the NVIDIA stack |
 |---|---|---|---|
@@ -612,12 +612,12 @@ Table 25.5 maps the symptoms seen on NVIDIA deployments onto Chapter 16's canoni
 | NaN or Inf in FP16 or FP8 regions | Numerical Overflow | Polygraphy per-tensor outputs; FP16 values beyond 65,504; FP8 scale spikes | Keep the layer in FP32 or BF16 (AutoCast exclusion); saturating casts; recalibrated FP8 scales |
 | Quantized engine no faster than FP16; standalone quantize, dequantize or reformat layers in the layer info | Fusion Loss | `--exportLayerInfo` layer formats; reformat share of `--dumpProfile` time | Move Q/DQ to fusible boundaries; widen plugin formats |
 | Layer expected in INT8 runs in FP16 or FP32 (TensorRT 10.x weakly typed builds, Torch-TensorRT fallback segments) | Silent Fallback | Layer info data types; Torch-TensorRT partition summary | Strongly typed build; supported operators; check partition |
-| INT4 or NVFP4 weights slower than FP8 at high batch | Dequantization Overhead | `ncu` tensor-pipe utilization versus batch size | FP8 W8A8 or W4A8 for compute-bound serving (Chapter 23) |
-| Quantized scheme no faster than BF16 on an older GPU (FP8 stored, executed in BF16) | Silent Fallback | Table 25.1 and the kernel names in an Nsight trace | The scheme native to that generation (Table 25.4) |
+| INT4 or NVFP4 weights slower than FP8 at high batch | Dequantization Overhead | `ncu` tensor-pipe utilization versus batch size | FP8 W8A8 or W4A8 for compute-bound serving (Chapter 24) |
+| Quantized scheme no faster than BF16 on an older GPU (FP8 stored, executed in BF16) | Silent Fallback | Table 26.1 and the kernel names in an Nsight trace | The scheme native to that generation (Table 26.4) |
 
-*Table 25.5 — NVIDIA deployment symptoms mapped to Chapter 16's failure patterns.*
+*Table 26.5 — NVIDIA deployment symptoms mapped to Chapter 16's failure patterns.*
 
-The table follows the diagnostic order: the first three rows are quantization error, found in the gap between float and simulated models; the next four are implementation and graph problems, found in the gap between simulated and deployed models; the last four are runtime patterns, found in the profile. A Q/DQ scale review before building catches several rows early. Listing 25.7 scans a Q/DQ ONNX graph for the scale values that signal a broken calibration.
+The table follows the diagnostic order: the first three rows are quantization error, found in the gap between float and simulated models; the next four are implementation and graph problems, found in the gap between simulated and deployed models; the last four are runtime patterns, found in the profile. A Q/DQ scale review before building catches several rows early. Listing 26.7 scans a Q/DQ ONNX graph for the scale values that signal a broken calibration.
 
 ```python
 import numpy as np
@@ -647,13 +647,13 @@ def audit_qdq_scales(path, tiny=1e-8, ratio=100.0):
         print("all activation scales identical: calibration loop did not run on varied inputs")
 ```
 
-*Listing 25.7 — Auditing the scales of a Q/DQ ONNX graph before building. Full code: `code/ch25/audit_qdq_scales.py`.*
+*Listing 26.7 — Auditing the scales of a Q/DQ ONNX graph before building. Full code: `code/ch26/audit_qdq_scales.py`.*
 
 A per-tensor activation scale a hundred times its neighbours is the signature of an outlier-dominated range, the precondition for Resolution Collapse, and identifies the layer to check first. A zero or identical set of scales means the calibration loop never ran on real data, and a non-finite scale means an activation overflowed during calibration. Each of these is cheaper to find in the ONNX file than in the engine's accuracy.
 
 ### Environment and Build Failures
 
-Many failures on the stack are configuration errors that never reach the numerics. Table 25.6 collects them.
+Many failures on the stack are configuration errors that never reach the numerics. Table 26.6 collects them.
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -662,13 +662,13 @@ Many failures on the stack are configuration errors that never reach the numeric
 | `unauthorized` when pulling from `nvcr.io` | No NGC login | `docker login nvcr.io` with user `$oauthtoken` and an NGC API key |
 | CUDA "insufficient driver" in the container | Host driver older than the container's CUDA | Upgrade the driver or use an older container release |
 | ONNX parse error naming an operator or opset | Unsupported operator or opset | Re-export with a supported opset; operator remedies in "Unsupported Operators and Plugins" |
-| trtexec exits on `--fp16`, `--int8` or `--calib` | TensorRT 11 removed weak-typing options | Table 25.3 |
+| trtexec exits on `--fp16`, `--int8` or `--calib` | TensorRT 11 removed weak-typing options | Table 26.3 |
 | Engine deserialization fails | Engine built with another TensorRT version or for another compute capability | Rebuild in the serving container on the target GPU, or use compatibility options |
 | Plugin creator not found at load | Plugin library not loaded or built against another TensorRT | Load with `--dynamicPlugins` or `LD_PRELOAD`; rebuild the plugin for the engine's version |
 | Triton model `UNAVAILABLE` | I/O name, type or shape mismatch; batch above the profile maximum | Compare `config.pbtxt` with the engine's I/O tensors and profile |
 | Requests rejected for shape | Engine built without a dynamic profile, or shape outside it | Rebuild with `--minShapes`/`--optShapes`/`--maxShapes` |
 
-*Table 25.6 — Environment, build and serving errors on the NVIDIA stack.*
+*Table 26.6 — Environment, build and serving errors on the NVIDIA stack.*
 
 The first five rows concern the host and container and are settled once per machine image. The last four have one root: the engine is a compiled artifact tied to a TensorRT version, a GPU architecture and a shape range, and every component that loads it must agree with all three.
 
@@ -676,7 +676,7 @@ The first five rows concern the host and container and are settled once per mach
 
 ### Engine Portability
 
-An engine is specific to the GPU architecture and the TensorRT version that built it. Fleets with several GPU types or rolling upgrades have four options, compared in Table 25.7.
+An engine is specific to the GPU architecture and the TensorRT version that built it. Fleets with several GPU types or rolling upgrades have four options, compared in Table 26.7.
 
 | Strategy | Build option | Runs on | Cost |
 |---|---|---|---|
@@ -685,7 +685,7 @@ An engine is specific to the GPU architecture and the TensorRT version that buil
 | Cross-generation compatibility | `--hardwareCompatibilityLevel=ampere+` | Any GPU of compute capability 8.0 or newer | Restricts tactics; measurable throughput loss |
 | Version compatibility | `--versionCompatible` | Newer TensorRT runtimes of the same major version; a TensorRT 10 engine on the TensorRT 11 runtime | Larger plans (a runtime copy per plan, or the lean runtime); loading requires marking the engine trusted |
 
-*Table 25.7 — Engine portability options.*
+*Table 26.7 — Engine portability options.*
 
 Start with a rebuild per target, because CI builds are cheap compared with the throughput lost to generic kernels. Use the compatibility levels when the fleet changes faster than the build pipeline, and measure their cost on the real workload. Version-compatible engines embed or load a lean runtime and execute code from the plan, which is why TensorRT requires the application to mark them trusted; treat that as a security boundary and load only engines produced by the pipeline.
 
@@ -707,11 +707,11 @@ Before declaring a quantized NVIDIA deployment ready, confirm each item:
 
 1. The container tag is pinned, and the engine was built in the serving image on the target GPU type.
 2. The quantization lives in the artifact: a Q/DQ ONNX graph built strongly typed, or a ModelOpt checkpoint with its `hf_quant_config.json`. A remaining TensorRT 10 implicit build stores its calibration cache with the graph that produced it.
-3. The Q/DQ scale audit (Listing 25.7) reports no zero, non-finite or identical scales.
-4. Polygraphy stages one and two pass with real preprocessed inputs, and the engine's task metric matches the simulated model's within the budget; LLMs pass next-token KL, task suites and position-bucketed long-context checks (Chapters 22 and 23).
+3. The Q/DQ scale audit (Listing 26.7) reports no zero, non-finite or identical scales.
+4. Polygraphy stages one and two pass with real preprocessed inputs, and the engine's task metric matches the simulated model's within the budget; LLMs pass next-token KL, task suites and position-bucketed long-context checks (Chapters 22 and 24).
 5. The layer information shows quantized inputs on every intended GEMM and convolution, and reformat time is below about 5% of the total.
 6. Optimization profiles cover production shapes, and the serving configuration's batch limits match them.
-7. The Triton parity check (Listing 25.5) passes, and the model loads as `READY` from a read-only repository.
+7. The Triton parity check (Listing 26.5) passes, and the model loads as `READY` from a read-only repository.
 8. The engine hash, timing cache, layer information, recipe and calibration manifest are stored as build artifacts.
 9. Service objectives are set and measured; dashboards show queue and compute time, failures, KV-cache usage and GPU memory.
 10. A production-input sample is logged for drift checks and recalibration.
@@ -720,7 +720,7 @@ Before declaring a quantized NVIDIA deployment ready, confirm each item:
 
 NVIDIA's stack divides the work of quantized deployment between a producer and an executor. ModelOpt makes every numerical decision: it inserts and calibrates quantizers, runs SmoothQuant, AWQ and QAT, and exports either an ONNX graph with Q/DQ nodes and explicit FP16 regions or a unified Hugging Face checkpoint with per-layer formats and KV-cache scales. TensorRT 11 compiles strongly typed graphs only, having removed implicit calibration and every precision flag, so the Q/DQ graph fully determines an engine's numerics and the builder chooses kernels, layouts and fusions. TensorRT-LLM, now a PyTorch-based runtime with no engine build, loads ModelOpt checkpoints through the LLM API and adds in-flight batching and a paged, quantized KV cache. Triton serves both, with dynamic batching for engines and the `llmapi` model for LLMs.
 
-The hardware decides which recipes exist. INT8 tensor cores run on every supported generation from Turing, FP8 begins at Ada, and Blackwell applies NVFP4 and MX block scales in hardware, while mixed-input kernels carry INT4 and NVFP4 weights to older parts at weight-only speed. TensorRT lowers Q/DQ by propagating the nodes to GEMM and convolution boundaries and fusing them into kernel inputs and requantizing epilogues, so Q/DQ placement decides whether a quantized engine fuses or pays for reformats. For LLMs, the support matrix reproduces Chapter 23's choices: FP8 W8A8 with an FP8 cache on Hopper, NVFP4 on Blackwell, W4A16 on Ampere.
+The hardware decides which recipes exist. INT8 tensor cores run on every supported generation from Turing, FP8 begins at Ada, and Blackwell applies NVFP4 and MX block scales in hardware, while mixed-input kernels carry INT4 and NVFP4 weights to older parts at weight-only speed. TensorRT lowers Q/DQ by propagating the nodes to GEMM and convolution boundaries and fusing them into kernel inputs and requantizing epilogues, so Q/DQ placement decides whether a quantized engine fuses or pays for reformats. For LLMs, the support matrix reproduces Chapter 24's choices: FP8 W8A8 with an FP8 cache on Hopper, NVFP4 on Blackwell, W4A16 on Ampere.
 
 Validation follows Chapter 16's order with the stack's own tools: the simulated model's accuracy as the reference, Polygraphy to separate export, compiler and quantization differences, layer information and Nsight to find Fusion Loss and Dequantization Overhead, and the preprocessing checklist and scale audit to catch the errors that masquerade as quantization failures. In production, engines are compiled artifacts tied to a TensorRT version, a GPU architecture and a shape range, and pinned containers, timing caches, compatibility options and drift monitoring keep them reproducible. This chapter completes the book's path from the representation of a single number to a served model; Appendix A maps the mechanisms onto the wider landscape of tools and runtimes, Appendix B walks a CNN-MLP and an LLM layer through the full pipeline end to end, and Appendices C and D collect the notation and the glossary.
 

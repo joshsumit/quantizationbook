@@ -115,7 +115,7 @@ Runtime (performance) patterns:
 - **Fusion Loss**: expected fusion did not happen.
 - **Dequantization Overhead**: unpack/convert costs eat the bandwidth gain.
 
-LLM-specific signals: diagnosed in Chapter 23, using these same names.
+LLM-specific signals: diagnosed in Chapter 24, using these same names.
 
 ## Part IV — Transformers and LLMs
 

@@ -1,4 +1,4 @@
-"""Chapter 23, Listing 23.1: next-token KL divergence and top-1 agreement, bucketed by position.
+"""Chapter 24, Listing 24.1: next-token KL divergence and top-1 agreement, bucketed by position.
 
 `logit_agreement` runs a reference and a quantized causal LM (Hugging Face style: the output has
 `.logits` of shape [batch, seq, vocab]) on the same token batches and reports, per position
@@ -134,8 +134,7 @@ if __name__ == "__main__":
     ref = TinyCausalLM().eval()
     q4, q8 = fake_quantize(ref, 4), fake_quantize(ref, 8)
     g = torch.Generator().manual_seed(1)
-    prose = [torch.randint(0, 256, (2, 256), generator=g) for _ in range(2)]     # synthetic domains
-    code = [torch.randint(256, 512, (2, 256), generator=g) for _ in range(2)]
+    prose = [torch.randint(0, 256, (2, 256), generator=g) for _ in range(2)]
 
     res = logit_agreement(ref, q4, prose, bucket=64)
     for b, (kl, top1) in res.items():
@@ -152,9 +151,6 @@ if __name__ == "__main__":
     kl8 = logit_agreement(ref, q8, prose, bucket=256)[0][0]
     print(f"overall KL: INT8 weights {kl8:.2e}, INT4 weights {kl4:.2e}")
     assert 0 < kl8 < kl4
-
-    for name, (kl, top1) in per_domain_agreement(ref, q4, {"prose": prose, "code": code}).items():
-        print(f"domain {name:5s}: KL {kl:.4f}, top-1 agreement {top1:.3f}")
 
     prompt = prose[0][:1, :16]
     div = first_divergence(ref, q4, prompt, n_new=64)
