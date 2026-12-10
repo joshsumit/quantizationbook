@@ -4,11 +4,12 @@
  * Build and run:  gcc -std=c11 -Wall -Wextra -O2 fixed_point_requant.c -o fpr && ./fpr
  *
  * The self-test checks the boundary-B1 numbers of Chapter 9 (M = 1462313444, shift = -8),
- * the tie behaviour of each rounding step, the one saturating SRDHM case, a case where
+ * the tie behavior of each rounding step, the one saturating SRDHM case, a case where
  * double rounding differs from single rounding, and agreement with an exact reference.
  * Note: `x >> n` on a negative int32_t is implementation-defined before C23; GCC and Clang
  * shift arithmetically, which rounding_divide_by_pot relies on (as gemmlowp does). */
 #include <assert.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,11 +30,20 @@ static inline int32_t rounding_divide_by_pot(int32_t x, int exponent) {
     return (x >> exponent) + (remainder > threshold ? 1 : 0);
 }
 
+static int32_t saturating_left_shift(int32_t x, int shift) {
+    assert(shift >= 0 && shift <= 30);
+    int64_t value = (int64_t)x * (1LL << shift);
+    if (value > INT32_MAX) return INT32_MAX;
+    if (value < INT32_MIN) return INT32_MIN;
+    return (int32_t)value;
+}
+
 /* x * M * 2^(shift - 31), the TFLite/gemmlowp "double rounding" pipeline */
 static inline int32_t multiply_by_quantized_multiplier(int32_t x, int32_t M, int shift) {
+    assert(shift >= -31 && shift <= 30);
     int left = shift > 0 ? shift : 0;
     int right = shift > 0 ? 0 : -shift;
-    return rounding_divide_by_pot(srdhm(x * (1 << left), M), right);
+    return rounding_divide_by_pot(srdhm(saturating_left_shift(x, left), M), right);
 }
 
 /* TFLite's single-rounding variant, for comparison: round the full 64-bit product once,
@@ -74,6 +84,9 @@ static void test_ties(void) {
     assert(srdhm(3, half) == 2);    /*  1.5 ->  2 */
     assert(srdhm(-3, half) == -1);  /* -1.5 -> -1 */
     assert(srdhm(INT32_MIN, INT32_MIN) == INT32_MAX);   /* the one overflow case saturates */
+    assert(saturating_left_shift(INT32_MAX, 1) == INT32_MAX);
+    assert(saturating_left_shift(INT32_MIN, 1) == INT32_MIN);
+    assert(multiply_by_quantized_multiplier(1, 1825361101, 1) == 2);
 
     /* Rounding right shift: ties away from zero (the 10 >> 2 = 2.5 example). */
     assert(rounding_divide_by_pot(10, 2) == 3);

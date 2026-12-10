@@ -2,7 +2,7 @@
 
 `quantize_multiplier` turns a real factor m > 0 into an integer M in [2**30, 2**31) and a
 shift e with m ~= M * 2**(e - 31), using frexp. The demo reproduces the boundary-B1 numbers
-of Chapter 9 (m = 0.000237 / 0.0891), the m = 1.7 left-shift case, the renormalisation and
+of Chapter 9 (m = 0.000237 / 0.0891), the m = 1.7 left-shift case, the renormalization and
 flush-to-zero edge cases, and the 2**-31 relative-error bound.
 """
 import math
@@ -15,7 +15,7 @@ def quantize_multiplier(real):
         return 0, 0
     m0, shift = math.frexp(real)          # real = m0 * 2**shift, m0 in [0.5, 1)
     M = round(m0 * (1 << 31))             # Q31 mantissa
-    if M == (1 << 31):                    # m0 rounded up to 1.0: renormalise
+    if M == (1 << 31):                    # m0 rounded up to 1.0: renormalize
         M //= 2
         shift += 1
     if shift < -31:                       # too small to represent: flush to zero
@@ -49,13 +49,13 @@ def demo_boundary_b1():
     assert abs(47_490 * S_acc - 47_382 * S_acc - 0.0256) < 1e-4   # collision: 0.0256 apart
     assert abs(98_000 * S_acc - 255 * S_h - 0.5055) < 1e-4        # clipping: error 0.5055
 
-    # Naive n = 31 multiplier versus the normalised one.
+    # Naive n = 31 multiplier versus the normalized one.
     M_naive = round(m * 2**31)
     rel_naive = abs(M_naive / 2**31 - m) / m
     M, shift = quantize_multiplier(m)
     rel_norm = relative_error(m)
     print(f"naive n=31: M = {M_naive}, rel. error {rel_naive:.2e}")
-    print(f"normalised: M = {M}, shift = {shift}, total right shift {31 - shift}, "
+    print(f"normalized: M = {M}, shift = {shift}, total right shift {31 - shift}, "
           f"rel. error {rel_norm:.2e}")
     assert M_naive == 5_712_162 and M_naive < 2**23
     assert abs(rel_naive - 1.9e-8) < 0.1e-8
@@ -69,7 +69,7 @@ def demo_edge_cases():
 
     # m0 * 2**31 = 2**31 - 0.25 rounds up to 2**31, which does not fit in INT32.
     M, shift = quantize_multiplier(1.0 - 2.0**-33)
-    print("renormalised:", (M, shift))
+    print("renormalized:", (M, shift))
     assert (M, shift) == (1 << 30, 1)
 
     assert quantize_multiplier(2.0**-40) == (0, 0)                 # flushed to zero

@@ -41,7 +41,7 @@ static void quantize_multiplier(double real, int32_t *M, int *shift) {
     int e;
     double m0 = frexp(real, &e);                      /* real = m0 * 2^e, m0 in [0.5, 1) */
     int64_t q = (int64_t)nearbyint(m0 * 2147483648.0); /* round half to even, like Python */
-    if (q == (1LL << 31)) { q /= 2; ++e; }            /* m0 rounded up to 1.0: renormalise */
+    if (q == (1LL << 31)) { q /= 2; ++e; }            /* renormalize rounded mantissa */
     if (e < -31) { q = 0; e = 0; }                    /* too small: flush to zero */
     *M = (int32_t)q;
     *shift = e;
