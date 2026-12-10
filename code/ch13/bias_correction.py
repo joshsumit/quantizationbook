@@ -1,4 +1,4 @@
-"""Chapter 13, Listing 13.3: empirical bias correction, b' = b - dW E[x].
+"""Chapter 13, Listing 13.4: empirical bias correction, b' = b - dW E[x].
 
 The demo reproduces the chapter's one-channel example (weights
 (0.42, -0.17, 0.88, 0.06), step S = 0.1, input means (1.2, 0.8, 0.5, 2.0),
@@ -26,7 +26,7 @@ def rtn(w, S):
 
 
 def mean_output_error(lin, w_quant, inputs):
-    """Mean of (quantized output - float output) per channel, before correction."""
+    """Mean quantized-output error per channel, before correction."""
     x = torch.cat(inputs)
     return (x @ (w_quant - lin.weight).T).mean(dim=0)
 
@@ -39,12 +39,16 @@ def book_example():
     lin.bias.fill_(0.5)
     w_q = rtn(lin.weight, 0.1)
     delta_w = w_q - lin.weight
-    print(f"w_q = {w_q.flatten().tolist()}, dw = {delta_w.flatten().numpy().round(2)}")
+    print(
+        f"w_q = {w_q.flatten().tolist()}, "
+        f"dw = {delta_w.flatten().numpy().round(2)}"
+    )
 
     # Calibration batches whose mean is exactly (1.2, 0.8, 0.5, 2.0):
     # symmetric noise (+n and -n) around the mean.
     mean = torch.tensor([1.2, 0.8, 0.5, 2.0], dtype=f64)
-    noise = torch.randn(64, 4, generator=torch.Generator().manual_seed(0), dtype=f64)
+    gen = torch.Generator().manual_seed(0)
+    noise = torch.randn(64, 4, generator=gen, dtype=f64)
     calib = [mean + noise, mean - noise]
 
     shift = mean_output_error(lin, w_q, calib).item()
@@ -57,13 +61,16 @@ def book_example():
 
 @torch.no_grad()
 def wider_layer():
-    """64 -> 32 layer, coarse 4-bit-like step, post-ReLU inputs with mean > 0."""
+    """64 -> 32 layer with coarse steps and nonnegative inputs."""
     gen = torch.Generator().manual_seed(1)
     lin = torch.nn.Linear(64, 32)
     lin.weight.copy_(torch.randn(32, 64, generator=gen) * 0.1)
-    S = lin.weight.abs().amax(dim=1, keepdim=True) / 7            # per-channel INT4
+    S = lin.weight.abs().amax(dim=1, keepdim=True) / 7  # per-channel INT4
     w_q = rtn(lin.weight, S)
-    calib = [torch.relu(torch.randn(128, 64, generator=gen) + 0.5) for _ in range(4)]
+    calib = [
+        torch.relu(torch.randn(128, 64, generator=gen) + 0.5)
+        for _ in range(4)
+    ]
     test = torch.relu(torch.randn(4096, 64, generator=gen) + 0.5)
 
     y_float = lin(test)
@@ -72,7 +79,7 @@ def wider_layer():
     quantized.bias.copy_(lin.bias)
     err_before = (quantized(test) - y_float).mean(dim=0).abs().mean().item()
 
-    empirical_bias_correction(lin, w_q, calib)       # corrects lin.bias in place
+    empirical_bias_correction(lin, w_q, calib)  # corrects lin.bias in place
     quantized.bias.copy_(lin.bias)
     err_after = (quantized(test) - y_float).mean(dim=0).abs().mean().item()
     print(f"wider layer, held-out data: mean |E[dy]| per channel "

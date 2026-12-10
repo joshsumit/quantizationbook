@@ -1,8 +1,14 @@
-﻿# Chapter 12: Calibration and Observers
+# Chapter 12: Calibration and Observers
 
-Part II built the integer machinery of a quantized model. Chapter 7 showed how INT8 products accumulate into INT32, Chapter 9 showed how a fixed-point multiplier carries the accumulator into the next layer's scale, Chapter 10 showed how fusion removes boundaries before any of that arithmetic runs, and Chapter 11 mapped the result onto the instructions of real hardware. Every one of those mechanisms consumes a scale \\(S\\) and a zero-point \\(Z\\) as compile-time constants. Part II took those constants as given. Part III produces them.
+Part II derived integer kernels from known scales and zero-points. Deployment
+requires those constants before inference, even though activation ranges depend
+on the inputs. Calibration estimates them from representative data.
 
-Weights are easy: they are fixed after training, so their ranges are known exactly. Activations depend on the input, so their ranges must be estimated from data before deployment. This chapter covers that estimation. It defines static quantization formally, introduces the observer as the component that records activation statistics, compares the five observer algorithms in common use (MinMax, Moving-Average, Percentile, MSE search and Entropy/KL), lays out the calibration process, and ends with three tests that tell you whether a calibration set was large and representative enough. After this chapter you can choose an observer per tensor, explain the scale it will produce, and check that the result will hold on production data.
+An observer records each tensor's range or distribution and converts that
+summary into quantization parameters. The choice of observer controls the
+trade between rounding error and clipping; held-out data tests whether its
+parameters cover production inputs. After this chapter, a reader can select an
+observer, predict its scale, and check its calibration on production data.
 
 ## Static Quantization and the Range Problem
 
@@ -13,8 +19,13 @@ Weights are easy: they are fixed after training, so their ranges are known exact
 | Weights | After training, fixed for every input | Computed directly from the stored values, usually per output channel |
 | Bias | After training | Derived: quantized to INT32 at scale \\(S_x S_w\\) (Chapter 7), never observed |
 | Activations | Only when an input runs through the model | Estimated from a calibration dataset, then frozen as constants |
+*Table 12.1 — Quantization parameters by tensor type.*
 
-The table shows where the difficulty lies. A weight tensor's minimum and maximum are a fact that any script can read. An activation tensor's range is a property of a distribution over inputs, and the deployed model sees inputs the calibration run never saw. **Calibration** is the process that runs representative inputs through the model, records activation statistics at every boundary, and converts those statistics into frozen \\((S, Z)\\) pairs. The quality of a statically quantized model depends on two choices made during calibration: which statistic summarises each tensor's distribution, and which inputs produce the statistics.
+Table 12.1 separates parameters read from fixed weights from those estimated
+for activations. **Calibration** runs representative inputs through the model,
+records activation statistics at every boundary, and converts those statistics
+into frozen \\((S, Z)\\) pairs. Its result depends on the observer statistic and
+the inputs used to estimate it.
 
 ## Observers and Where They Attach
 
@@ -33,15 +44,37 @@ Observers attach at the quantization boundaries of the graph that will be deploy
 
 *Figure 12.1 — Observer placement on the fused Linear1→ReLU→Linear2 block. Activation observers sit at the three boundaries that survive fusion; weight observers read the weight tensors directly. No observer sits between Linear1 and ReLU, because that tensor never exists in INT8.*
 
-Three placement rules follow from Part II. First, an activation observer sits on the output of each fused group, and the ReLU inside the fused group means the observer at `h` sees only non-negative values, which lets it choose an unsigned grid with \\(Z = 0\\). Second, the two inputs of a residual add or a concat share one observer or receive a unified scale, because Chapter 9 showed that the integer add needs aligned domains. Third, bias has no observer: its scale is the product \\(S_x S_w\\) of the input and weight scales, and its value is computed after those two are known.
+Figure 12.1 places observers at each fused-group output and directly on the
+weights. The ReLU output `h` is non-negative, so its observer can choose an
+unsigned grid with \\(Z = 0\\). Residual-add inputs share an observer or receive
+a unified scale because the integer add requires aligned domains (Chapter 9).
+Bias has no observer: its scale is \\(S_x S_w\\), derived after input and weight
+scales are known.
 
 ### Per-Channel Weight Observers
 
 Weight observers need no calibration data. A per-channel MinMax observer reads the weight tensor once, reduces over every axis except the output-channel axis (axis 0 for the \\([\text{out}, \text{in}]\\) layout of Appendix C), and produces one scale per output channel. Chapter 5 explained why the output-channel axis is the one that matters: each row of \\(W\\) feeds one accumulator, so a per-row scale factors out of the dot product and lands in the per-channel requantization multiplier of Chapter 9. Weight observers almost always use a symmetric grid, \\(S_j = \max_i \lvert W_{ji} \rvert / 127\\), with the restricted range \\([-127, 127]\\) from Chapter 4. Symmetric weights keep \\(Z_w = 0\\) and remove the weight zero-point correction terms that Chapter 7 counted.
 
+At INT4, a per-channel absmax scale can waste codes because one unusually
+large weight sets the interval for the other values in its row. Search a
+clipping threshold by minimizing the row's quantize-dequantize mean squared
+error (MSE), then use the selected threshold for the row's symmetric scale.
+PyTorch's `PerChannelMinMaxObserver` is a per-channel MinMax baseline; on a
+symmetric weight grid, its range reduces to absmax. An MSE-searched threshold
+can reduce reconstruction error when the INT4 grid is coarse.
+For a seeded 4096-value Gaussian row, an illustrative INT4 search raises
+SQNR from 16.4 dB with absmax to 19.3 dB with an MSE-selected threshold.
+GPTQ and AWQ also search clipping ranges for low-bit weights; Chapter 21
+develops those methods. Listing 12.3 contains the MSE search used here.
+
 ### Symmetric or Asymmetric per Tensor
 
-Activation observers choose a grid per tensor, and the choice follows the data and the hardware. A tensor that follows a ReLU is non-negative, so an unsigned grid \\([0, 255]\\) with \\(Z = 0\\) uses all 256 codes. A tensor with a skewed signed range, such as the Part I example \\([-2.3, 5.1]\\), gains resolution from an asymmetric UINT8 grid, which places \\(Z = 79\\) so that no codes are spent on \\([-5.1, -2.3]\\). Chapter 11 showed that x86 VNNI multiplies unsigned activations by signed weights, which favours UINT8 activations on that target, while GPU tensor-core INT8 paths and TensorRT use symmetric INT8 activations. Configure each observer for the format the target kernel consumes. A symmetric scale handed to a kernel that expects an asymmetric one is a configuration error, and some toolchains accept it silently.
+Activation observers choose a grid per tensor, and the choice follows the data and the hardware. A tensor that follows a ReLU is non-negative, so an unsigned grid \\([0, 255]\\)
+with \\(Z = 0\\) uses all 256 codes. A tensor with a skewed signed range, such as
+the Part I example \\([-2.3, 5.1]\\), gains resolution from an asymmetric UINT8
+grid, which places \\(Z = 79\\). X86 VNNI accepts unsigned activations with
+signed weights, while GPU tensor-core INT8 paths commonly use symmetric INT8
+activations. Configure the observer for the format the target kernel consumes.
 
 ## Observer Algorithms
 
@@ -59,7 +92,10 @@ S = \frac{41.0 - (-2.3)}{255} = \frac{43.3}{255} = 0.16980, \qquad Z = \mathrm{r
 
 The interval \\([-2.3, 5.1]\\), which holds almost every value, now spans \\(7.4 / 0.16980 = 43.6\\) steps, so the bulk of the distribution uses about 44 of the 255 steps. The remaining 211 steps cover \\([5.1, 41.0]\\), where a handful of values live. The step size is 5.85 times larger than the one Part I computed for the same bulk range, and by the \\(S^2/12\\) model of Chapter 6 the rounding-noise power on every typical value rises by a factor of \\(5.85^2 \approx 34\\).
 
-MinMax is the right choice when the range is bounded by construction: weights, outputs of saturating activations such as ReLU6 or sigmoid, and normalised inputs. For unbounded activations it ties the model's accuracy to the most extreme value in the calibration set.
+MinMax is the right choice when the range is bounded by construction: weights,
+outputs of saturating activations such as ReLU6 or sigmoid, and normalized
+inputs. For unbounded activations it ties the model's accuracy to the most
+extreme value in the calibration set.
 
 ### Moving-Average MinMax
 
@@ -72,7 +108,10 @@ A **Moving-Average MinMax observer** tracks an exponential moving average of eac
 
 with a small averaging constant \\(c\\) (PyTorch's default is 0.01). A single extreme batch moves the average by only \\(c\\) times its excess, so the observer reports a typical batch extreme. The result depends on batch size, because a larger batch has a larger expected maximum. Moving-average observers are the standard choice during quantization-aware training (Chapter 14), where weights and activation ranges change while the observer watches and the average follows the drift smoothly. For one-shot calibration of a fixed model, a percentile observer states the same intent more directly.
 
-Listing 12.1 shows both MinMax variants as one observer class. The `qparams` method converts the recorded range into an asymmetric UINT8 scale and zero-point; it widens the range to include zero so that real 0.0 stays exactly representable (Chapter 4).
+Listing 12.1 shows both MinMax variants as one observer class. The `qparams`
+method converts the recorded range into an asymmetric UINT8 scale and
+zero-point; it widens the range to include zero so that real 0.0 stays exactly
+representable (Chapter 4).
 
 ```python
 import torch
@@ -80,18 +119,21 @@ import torch
 class MinMaxObserver(torch.nn.Module):
     def __init__(self, averaging_constant=None, qmin=0, qmax=255):
         super().__init__()
-        self.c, self.qmin, self.qmax = averaging_constant, qmin, qmax
+        self.c = averaging_constant
+        self.qmin, self.qmax = qmin, qmax
         self.register_buffer("lo", torch.tensor(float("inf")))
         self.register_buffer("hi", torch.tensor(float("-inf")))
 
     def forward(self, x):
         lo, hi = x.detach().min(), x.detach().max()
-        if self.c is None or torch.isinf(self.lo):      # plain MinMax or first batch
-            self.lo, self.hi = torch.minimum(self.lo, lo), torch.maximum(self.hi, hi)
-        else:                                            # moving average
+        if self.c is None or torch.isinf(self.lo):
+            # Plain MinMax or first batch of moving-average MinMax.
+            self.lo = torch.minimum(self.lo, lo)
+            self.hi = torch.maximum(self.hi, hi)
+        else:
             self.lo = (1 - self.c) * self.lo + self.c * lo
             self.hi = (1 - self.c) * self.hi + self.c * hi
-        return x                                         # observers never change data
+        return x
 
     def qparams(self):
         lo, hi = min(self.lo.item(), 0.0), max(self.hi.item(), 0.0)
@@ -104,19 +146,59 @@ class MinMaxObserver(torch.nn.Module):
 
 ### Percentile
 
-A **Percentile observer** builds a histogram of the values and sets the range endpoints to chosen percentiles, commonly 99.9, 99.99 or 99.999. It clips the stated fraction of the tail on purpose. Applied to the same boundary with the 99.99th percentile, it finds the bulk range directly:
+A **Percentile observer** sets the range endpoints to chosen percentiles,
+commonly 99.9, 99.99 or 99.999. It clips the stated fraction of the tail on
+purpose. Applied to the same boundary with the 99.99th percentile, it finds
+the bulk range directly:
 
 \\[
 S = \frac{5.1 - (-2.3)}{255} = 0.0290196, \qquad Z = \mathrm{round}(79.257) = 79,
 \\]
 
-which are exactly the Part I parameters. The outlier at 41.0 now clamps to code 255, which reconstructs to \\(S(255 - 79) = 5.1075\\), an error of 35.89 for that one value. Every other value gets a step size 5.85 times finer. Whether that trade is a good one depends on whether the clipped value carried information the next layer needs, and the percentile observer has no way to know. The percentile itself is a hyperparameter: Section 'Comparing the Observers' shows that 99.9 clips too much on a heavy-tailed distribution where 99.99 does well.
+which are the Part I parameters. The outlier at 41.0 clamps to code 255, which
+reconstructs to \\(S(255 - 79) = 5.1075\\), an error of 35.89. Every other
+value gets a step size 5.85 times finer. Whether that trade is useful depends
+on whether the clipped value carries information the next layer needs. The
+percentile itself is a hyperparameter: the comparison below shows that
+99.9 clips too much on a heavy-tailed distribution where 99.99 does well.
+For an asymmetric UINT8 grid, choose a lower and upper percentile separately.
+The Part I example uses the 0.01th percentile as the lower endpoint and the
+99.99th percentile as the upper endpoint.
+
+Listing 12.2 computes those percentile endpoints and the asymmetric UINT8
+parameters. The lower and upper percentiles come from the observed tensor,
+then the range expands only as needed to include real zero.
+
+```python
+import numpy as np
+
+def percentile_qparams(x, lower_pct=0.01, upper_pct=99.99,
+                       qmin=0, qmax=255):
+    lo, hi = np.percentile(np.asarray(x), [lower_pct, upper_pct])
+    lo, hi = min(lo, 0.0), max(hi, 0.0)
+    if hi == lo:
+        return 1.0, qmin, lo, hi
+    scale = (hi - lo) / (qmax - qmin)
+    zero_point = int(np.rint(qmin - lo / scale))
+    zero_point = int(np.clip(zero_point, qmin, qmax))
+    return scale, zero_point, lo, hi
+```
+
+*Listing 12.2 — Asymmetric UINT8 percentile parameters. Full code: `code/ch12/observers.py`.*
 
 ### MSE Search
 
-An **MSE-search observer** chooses the clipping threshold that minimises the mean squared error between each value and its quantize-dequantize reconstruction. It sweeps candidate thresholds \\(\alpha\\) (the range magnitude of Chapter 6), fake-quantizes the recorded values with \\(S = \alpha/127\\) (symmetric case) or the asymmetric equivalent, and keeps the \\(\alpha\\) with the lowest error. Because SQNR is the signal power divided by the MSE (Chapter 6), the MSE-optimal threshold is also the SQNR-optimal one for that tensor. For a Gaussian tensor the search should land where Chapter 6 placed the optimum: about \\(2.47\sigma\\) at INT4 and \\(3.92\sigma\\) at INT8. The search runs over a histogram or a stored sample, so it costs a few hundred quantize-dequantize passes over a small array per boundary. PyTorch's `HistogramObserver` is an MSE-style search: it minimises an L2 quantization error over candidate ranges taken from its histogram.
+An **MSE-search observer** chooses the clipping threshold that minimizes the
+mean squared error between each value and its reconstruction. It sweeps
+candidate thresholds \\(\alpha\\) (the range magnitude of Chapter 6), fake
+quantizes the values (quantizes and immediately dequantizes in floating point;
+Chapter 14) with \\(S = \alpha/q_{\max}\\), and keeps the threshold with the
+lowest error. Since SQNR divides signal power by this MSE, maximizing SQNR
+selects the same threshold for a fixed tensor. The search supports symmetric
+INT8 and other signed bit widths; it evaluates a few hundred candidate
+reconstructions on the calibration sample.
 
-Listing 12.2 shows the core of an MSE search over a symmetric INT8 grid.
+Listing 12.3 shows the core of an MSE search over a symmetric signed grid.
 
 ```python
 import numpy as np
@@ -125,29 +207,71 @@ def fake_quant_sym(x, alpha, qmax=127):
     S = alpha / qmax
     return np.clip(np.round(x / S), -qmax, qmax) * S
 
-def mse_threshold(x, num_candidates=400):
-    """Return the absmax threshold alpha that minimises MSE for INT8 symmetric."""
+def mse_threshold(x, num_candidates=400, bits=8):
+    """Return the symmetric threshold minimizing fake-quantization MSE."""
+    qmax = 2 ** (bits - 1) - 1
     amax = np.abs(x).max()
     candidates = np.linspace(amax / num_candidates, amax, num_candidates)
-    errors = [np.mean((fake_quant_sym(x, a) - x) ** 2) for a in candidates]
+    errors = [
+        np.mean((fake_quant_sym(x, a, qmax=qmax) - x) ** 2)
+        for a in candidates
+    ]
     best = int(np.argmin(errors))
     return candidates[best], errors[best]
 ```
 
-*Listing 12.2 — MSE-search observer for a symmetric INT8 grid. Full code: `code/ch12/observers.py`.*
+*Listing 12.3 — MSE-search observer for a symmetric signed grid. Full code: `code/ch12/observers.py`.*
 
 ### Entropy (KL) Calibration
 
-The **Entropy observer**, also called KL calibration, is the calibrator that TensorRT recommended for its implicit INT8 workflow (`IInt8EntropyCalibrator2`; TensorRT 10.1 deprecated the calibrator classes in favour of explicit QDQ graphs and TensorRT 11.0 removed them, but the algorithm remains the reference for histogram calibration). It treats the histogram of absolute values as a probability distribution \\(P\\) and asks which threshold \\(\alpha\\) produces a quantized distribution \\(Q\\) that loses the least information about \\(P\\), measured by the Kullback–Leibler divergence \\(D_{\mathrm{KL}}(P \,\|\, Q) = \sum_i P_i \log(P_i / Q_i)\\). The procedure, from Migacz (2017), runs per tensor:
+The **Entropy observer**, also called KL calibration, is a histogram method
+that minimizes relative entropy, or Kullback–Leibler (KL) divergence. The
+original TensorRT implicit INT8 workflow assigned calibration to the builder;
+an **implicit-quantization graph** contains floating-point operators whose
+precision is selected during engine building. An explicit **Q/DQ graph**
+places quantize and dequantize operators at chosen boundaries so those
+parameters are part of the model (Chapter 8). TensorRT deprecated its
+implicit calibrator APIs in 10.1 and removed them in 11.0; the histogram
+algorithm remains useful beyond that API. It treats the histogram of absolute
+values as a probability distribution \\(P\\) and asks which threshold
+\\(\alpha\\) produces a quantized distribution \\(Q\\) with the least
+\\(D_{\mathrm{KL}}(P \,\|\, Q) = \sum_i P_i \log(P_i / Q_i)\\). The name
+"entropy calibration" refers to this relative-entropy objective. The procedure
+from Migacz (2017) runs per tensor:
 
 1. Build a histogram of \\(\lvert x \rvert\\) with 2048 bins over \\([0, \max \lvert x \rvert]\\).
-2. For each candidate threshold at bin \\(i\\) from 128 to 2048, form \\(P\\) from the first \\(i\\) bins and add the mass of all bins beyond \\(i\\) into the last bin, which models clipping.
-3. Form \\(Q\\) by merging the first \\(i\\) bins into 128 groups (one per positive INT8 level), then spread each group's mass evenly over the bins in it that were non-empty, which models rounding.
-4. Normalise both, compute \\(D_{\mathrm{KL}}(P \,\|\, Q)\\), and keep the \\(i\\) with the smallest divergence. The threshold is the upper edge of that bin.
+2. For each candidate threshold at bin \\(i\\) from 128 to 2048, form \\(P\\)
+   from the first \\(i\\) bins and add mass beyond \\(i\\) to the last retained
+   bin. The 128-bin minimum gives each of the 128 positive INT8 levels at
+   least one source bin; narrower candidates cannot represent every level.
+3. Form \\(Q\\) by merging the original histogram counts in the retained bins
+   into 128 groups, one per positive INT8 level. Do not fold the clipped tail
+   into these groups: \\(P\\) records that tail at the threshold, while \\(Q\\)
+   models the coarse reconstruction of the retained bins. Spread each
+   group's merged mass evenly over its non-empty source bins. An empty source
+   bin gets no probability under \\(Q\\); assigning it mass would lower the
+   probability of bins where \\(P > 0\\) and inflate KL divergence.
+4. Normalize both, compute \\(D_{\mathrm{KL}}(P \,\|\, Q)\\), and keep the \\(i\\) with the smallest divergence. The threshold is the upper edge of that bin.
 
-KL calibration weighs errors by probability mass. A rare value contributes little to \\(P\\), so clipping it costs little divergence however large it is. MSE weighs errors by squared magnitude, so clipping a rare but large value costs a great deal. The two observers agree on well-behaved distributions and diverge when rare large values are present, as the comparison shows.
+For a small worked example, let eight histogram-bin counts be
+\\([4,0,2,2,0,1,1,0]\\), and merge into two quantized levels. At candidate
+threshold \\(i=4\\), the two clipped tail counts join the fourth bin, giving
+\\(P=[0.4,0,0.2,0.4]\\). Build \\(Q\\) from the original retained counts
+\\([4,0,2,2]\\): the first pair has one nonempty bin, so its mass stays there;
+the second pair has two, so its mass is split evenly. After normalization,
+\\(Q=[0.5,0,0.25,0.25]\\) and \\(D_{\mathrm{KL}}=0.0541\\). At \\(i=6\\),
+\\(P=[0.4,0,0.2,0.2,0,0.2]\\) and
+\\(Q=[0.333,0,0.333,0.167,0,0.167]\\), giving
+\\(D_{\mathrm{KL}}=0.0437\\). The second candidate preserves more tail shape
+and wins this two-candidate comparison; the real observer evaluates every
+candidate.
 
-Listing 12.3 implements the search.
+KL weighs errors by histogram probability. A rare value contributes little to
+\\(P\\), so clipping it can cost little divergence even when its magnitude is
+large. MSE weighs squared magnitude, so clipping the same value can dominate
+its objective.
+
+Listing 12.4 implements the search.
 
 ```python
 import numpy as np
@@ -174,11 +298,14 @@ def kl_threshold(x, bins=2048, levels=128):
     return edges[best_i]                                # threshold alpha
 ```
 
-*Listing 12.3 — Entropy (KL) calibration in the style of TensorRT's calibrator. Full code: `code/ch12/observers.py`.*
+*Listing 12.4 — Histogram entropy (KL) calibration. Full code: `code/ch12/observers.py`.*
 
 ### Comparing the Observers
 
-To compare the algorithms on equal terms, the following experiment draws one million values from a Laplace distribution with scale 1, a common model for heavy-tailed activations, and quantizes them to symmetric INT8 with the threshold each observer chooses. The numbers are computed exactly for this synthetic tensor.
+To compare the algorithms on equal terms, the experiment draws one million
+values from a Laplace distribution with scale 1 and quantizes them to symmetric
+INT8. Table 12.2 reports each observer's threshold and the resulting metrics
+for this synthetic tensor.
 
 | Observer | Threshold \\(\alpha\\) | Scale \\(S = \alpha/127\\) | Values clipped | SQNR (dB) |
 |---|---|---|---|---|
@@ -187,14 +314,39 @@ To compare the algorithms on equal terms, the following experiment draws one mil
 | Percentile 99.99 | 9.32 | 0.0733 | 0.0100% | 35.2 |
 | MSE search | 9.69 | 0.0763 | 0.0062% | 35.3 |
 | Entropy (KL) | 10.55 | 0.0831 | 0.0022% | 35.1 |
+*Table 12.2 — Observer comparison on one million Laplace samples.*
 
-Three lessons come out of the table. MinMax lets the single largest of a million samples set the step and loses 3 dB to the MSE, KL and 99.99th-percentile observers. The 99.9th percentile clips a thousand values and loses even more, because on a Laplace tail the clipped values are large enough that their clipping error outweighs the finer step. MSE, KL and the 99.99th percentile land within 0.2 dB of each other, which is the usual outcome on smooth distributions.
+Table 12.2 shows that MinMax loses 3.1 dB to MSE on this sample, while the
+99.9th percentile clips enough Laplace-tail values that its SQNR is lower.
+MSE, KL and the 99.99th percentile differ by at most 0.2 dB here. SQNR uses
+MSE as its distortion term, so the MSE observer wins this comparison by
+construction; it does not predict task accuracy.
 
-The picture changes when the tensor contains a small population of genuinely large values. Adding 100 values of magnitude 30 to 50 to the same million samples moves the MSE-optimal threshold to 41.1, because clipping a value of 40 to 10 costs an error of 30 squared. KL calibration still chooses about 10.7 and clips them all, which costs 9.6 dB of SQNR against the MSE choice on this tensor. The correct answer depends on the model. If the large values are noise, KL's choice protects the resolution of everything else. If they carry signal that later layers depend on, MSE's choice keeps them. Chapter 17 shows that the large activations of transformers sit in a few fixed channels that the model relies on, which places them in the second case: the clipping observers that serve CNNs well damage large language models.
+Adding 100 values of magnitude 30 to 50 changes the comparison. Table 12.3
+shows MinMax at 22.3 dB, MSE at 23.4 dB, KL at 13.8 dB, and the 99.99th
+percentile at 15.1 dB. KL clips those rare values; the MSE objective penalizes
+their squared error. The right threshold depends on whether those values carry
+signal. SQNR alone cannot establish that distinction; Chapter 17 discusses
+task-level evidence for transformer activation outliers.
+
+| Observer | Threshold \\(\alpha\\) | Scale \\(S\\) | Values clipped | SQNR (dB) |
+|---|---:|---:|---:|---:|
+| MinMax | 49.90 | 0.3929 | 0% | 22.3 |
+| Percentile 99.9 | 7.03 | 0.0553 | 0.1001% | 12.7 |
+| Percentile 99.99 | 15.26 | 0.1202 | 0.0101% | 15.1 |
+| MSE search | 41.12 | 0.3237 | 0.0044% | 23.4 |
+| Entropy (KL) | 10.67 | 0.0840 | 0.0117% | 13.8 |
+*Table 12.3 — Observer comparison after adding 100 large values.*
+
+To test whether a tail carries task signal, compare a no-clipping baseline
+with a clipped candidate on the same labeled held-out examples. Record the
+task metric and prediction-flip rate (the fraction whose top prediction
+changes; Chapter 16); paired outcomes, not SQNR alone, decide whether the
+clipped range is acceptable.
 
 ## The Calibration Process
 
-Calibration turns a float model and a dataset into frozen activation parameters. The steps are the same in every framework.
+Calibration turns a float model and a dataset into frozen activation parameters.
 
 1. **Prepare the graph.** Put the model in evaluation mode, apply the fusions and batch-norm folds of Chapter 10, and decide the integer format of every boundary from the target backend.
 2. **Insert observers.** Attach one observer per activation boundary of the fused graph and one per-channel observer per weight tensor (Figure 12.1).
@@ -204,11 +356,35 @@ Calibration turns a float model and a dataset into frozen activation parameters.
 
 Freezing is what makes the quantization static. The compiled kernels of Part II bake each \\((S, Z)\\) into multipliers, shifts and bias corrections. If an observer kept updating after conversion, the codes a producer writes and the scale a consumer assumes would disagree, and the output would depend on the order of past inputs. Frameworks enforce freezing by deleting the observers at conversion time.
 
-Three practical details decide whether step 3 measures what deployment will see. First, evaluation mode matters: a batch-norm layer left in training mode normalises with the statistics of each calibration batch, which differ from the running statistics that the deployed fold uses, so every downstream observer records the wrong distribution. Second, batch size affects some observers and spares others. A MinMax observer's global extremes are the same whether the data arrives in batches of 1 or 64. A moving-average observer reports an average of per-batch extremes, which grows with batch size. Histogram observers re-bin as the range grows, so their result depends weakly on input order. Third, some flows calibrate layer by layer with upstream layers already quantized, so that each observer sees the error that earlier boundaries inject. This sequential calibration uses fake quantization, the float simulation of a quantize-dequantize pair defined in Chapter 14, and it matters most at low bit widths where upstream error is large.
+Three practical details decide whether step 3 measures what deployment will see. First, evaluation mode matters: a batch-norm layer left in training mode normalizes with the statistics of each calibration batch, which differ from the running statistics that the deployed fold uses, so every downstream observer records the wrong distribution. Second, batch size affects some observers and not others. A MinMax observer's
+global extremes are the same whether the data arrives in batches of 1 or 64.
+A moving-average observer averages per-batch extremes, so its result depends
+on batch size. Third, some flows calibrate layer by layer with upstream layers
+already quantized, so each observer sees error from earlier boundaries. This
+sequential calibration uses fake quantization, the floating-point simulation
+of a quantize-dequantize pair (Chapter 14), and matters most at low bit widths.
 
 ### Calibration Data
 
-The calibration dataset needs only inputs; labels play no part. Its job is to exercise every boundary with the range of values that production traffic produces, so its composition matters more than its size. Images with the deployment resolution and preprocessing, text with the deployment's length distribution and domain mix, and audio from the deployment's capture devices all matter, because each shifts activation ranges. A few hundred samples suffice for most CNNs: NVIDIA's TensorRT guidance found about 500 images sufficient for ImageNet classifiers, and PyTorch tutorials calibrate with tens of batches. Large language models are commonly calibrated with 128 to 512 sequences of 512 to 2048 tokens drawn from a general web-text corpus.
+The calibration dataset needs only inputs; labels play no part. Its job is to exercise every boundary with the range of values that production traffic produces, so its composition matters more than its size. Images with the deployment resolution and preprocessing, text with the
+deployment's length distribution and domain mix, and audio from the
+deployment's capture devices all matter, because each shifts activation
+ranges. For CNNs, begin with a few hundred representative images and verify
+range stability and held-out coverage; there is no universal sample count.
+For large language models, a practical starting point is 128 to 512 sequences
+of 512 to 2048 tokens drawn from a general web-text corpus.
+
+Activation distributions also change within an inference workload. Vision
+transformers can have distinct post-softmax, post-GELU and post-LayerNorm
+ranges; calibration should retain those boundaries and use images processed
+with deployment resolution and preprocessing. For diffusion denoisers, sample
+timesteps across the deployed scheduler's range because each timestep drives a
+different activation distribution. Compare shared scales with per-timestep or
+runtime-computed scales where the backend supports them. Post-training
+quantization for diffusion models (PTQ4DM) samples calibration timesteps from
+a skew-normal distribution; Q-Diffusion uses timestep-aware calibration and
+splits shortcut activations with bimodal distributions. A single timestep can
+miss either pattern.
 
 Keep the calibration set disjoint from the validation set. Calibration selects parameters and validation measures the task metric that results; reusing the same samples for both hides any overfit of the ranges to those samples.
 
@@ -220,33 +396,56 @@ A calibration run produces numbers whether or not the dataset was adequate. Thre
 
 The variance test measures whether the calibration set is large enough for the observer's statistic to be stable. Run calibration five times on disjoint random subsets of equal size, for example 128 samples each, and record every boundary's scale after each run. Compute the spread at each boundary as \\(\max(S)/\min(S) - 1\\) and flag boundaries above 5%.
 
-The 5% threshold has a concrete meaning on a symmetric INT8 grid. The largest code, 127, reconstructs to \\(127 S\\), so a 5% change in \\(S\\) moves the clipping edge by \\(0.05 \times 127 = 6.35\\) steps. Smaller spreads move the edge by a step or two, which is within the noise of the percentile estimate itself.
+The 5% threshold is a screening heuristic. On a symmetric INT8 grid, the
+largest code 127 reconstructs to \\(127S\\), so a 5% change in \\(S\\) moves the
+clipping edge by \\(0.05 \times 127 = 6.35\\) steps.
 
 Two boundaries illustrate the test (illustrative values, symmetric INT8 activations). The first produces scales \\([0.0501, 0.0498, 0.0515, 0.0492, 0.0505]\\), a spread of \\(0.0515/0.0492 - 1 = 4.7\%\\), which passes. The second produces \\([0.0501, 0.0450, 0.0520, 0.0390, 0.0600]\\), a spread of \\(0.0600/0.0390 - 1 = 53.8\%\\). At \\(S = 0.039\\) code 127 represents 4.95, and at \\(S = 0.060\\) it represents 7.62, so the choice of subset alone moves the clipping edge by more than half of its value. The fix is more samples, or an observer whose statistic converges faster: a 99.99th percentile is estimated from the largest 0.01% of values, so it needs many more samples than a median does before it settles.
 
 ### The Range-Exceedance Test
 
-The range-exceedance test measures whether held-out data stays inside the calibrated ranges. Run a held-out set (production samples if available) through the quantized model and count, at each boundary, the float values outside \\([r_{\min}, r_{\max}]\\) and the codes that land on \\(q_{\min}\\) or \\(q_{\max}\\). The saturation count is always at least the exceedance count, because every out-of-range value saturates and so do in-range values within half a step of the edge. On an unsigned grid with \\(Z = 0\\) after a ReLU, \\(q_{\min}\\) is where every genuine zero lands, so count only \\(q_{\max}\\) there; counting \\(q_{\min}\\) would report half the activations as saturated.
+The range-exceedance test checks whether held-out data stays inside the
+calibrated ranges. Before running it, set this screening rule: flag a boundary
+when its exceedance rate exceeds \\(\max(0.1\%, 10\\times t)\\), where \\(t\\)
+is the observer's nominal clipped-tail fraction. The 0.1% floor catches a
+measurable drift when an observer's nominal tail is smaller; the ten-times
+factor scales the limit for more aggressive clipping. This is a screening
+threshold, not an accuracy guarantee.
 
-Compare the exceedance rate with the tail fraction the observer chose to clip. A 99.99th-percentile observer clipped about 0.01% of the calibration values on each side it estimated, so on in-distribution data the exceedance rate should be near that figure. For example (illustrative), a held-out batch produces 50,000,000 values at one boundary, of which 40,000 exceed the range and 45,500 saturate: rates of 0.080% and 0.091%. Against a 0.1% threshold that passes, although the rate is several times the nominal tail and deserves a second look at a wider percentile. A second batch with 752,000 exceedances and 761,000 saturations (1.50% and 1.52%) fails: one value in 66 is clipped, and each clipped value loses at least one step and often many. That boundary needs more diverse calibration samples or a wider percentile.
+Run held-out inputs through the float model and count values outside
+\\([r_{\min}, r_{\max}]\\) at each boundary. Also count output codes at the
+grid edges: saturation includes out-of-range values and in-range values
+within half a step of an edge. On an unsigned grid with \\(Z=0\\) after ReLU,
+exclude \\(q_{\min}\\) from the saturation count because every genuine zero
+maps there; count \\(q_{\max}\\), or use the float exceedance count. For
+example (illustrative), 50,000,000 values with 40,000 exceedances and 45,500
+saturations give rates 0.080% and 0.091%. With \\(t=0.01\\%\\), the limit is
+0.1%, so the boundary passes the screen but merits inspection. A second batch
+with 752,000 exceedances and 761,000 saturations gives rates 1.50% and 1.52%,
+which fail the same rule.
 
 ### The Domain-Shift Test
 
 The domain-shift test compares calibration data with production data directly, without involving the quantized model. Record each boundary's activation mean and standard deviation on both sets. A mean difference larger than one calibration standard deviation, or a standard-deviation ratio above 2, indicates that production inputs exercise the layer differently from the calibration inputs. These thresholds are coarse screening values chosen to catch gross mismatches, such as studio-recorded calibration audio against noisy phone audio in production; tune them per task once telemetry is available.
 
-The three tests answer different questions. The variance test asks whether the calibration set is large enough, the exceedance test asks whether its ranges cover new data, and the domain-shift test asks whether new data resembles it at all. Run all three before deployment, and keep the exceedance counters running in production, because the data a model sees changes over time. Chapter 16 names the failure that results when it does.
+Run all three tests before deployment, and keep exceedance counters running in
+production because model inputs can shift over time.
 
 ## Summary
 
 Static quantization fixes every scale and zero-point before inference. Weight parameters come directly from the weight values, usually as symmetric per-channel scales along the output-channel axis, and bias follows from the input and weight scales. Activation parameters must be estimated, and calibration does that by running representative inputs through the fused graph with an observer at every boundary that survives fusion, then freezing each observer's result into constants.
 
-The five observers trade rounding error against clipping error in different ways. MinMax never clips and lets the most extreme calibration value set the step. Moving-average MinMax follows typical batch extremes and serves quantization-aware training. Percentile observers clip a chosen tail fraction, MSE search minimises reconstruction error and therefore protects large values, and KL calibration minimises information loss and therefore clips rare values regardless of their size. On smooth heavy-tailed data the last three agree within a fraction of a decibel; on data with a small population of large values they disagree sharply, and the right answer depends on whether those values carry signal.
+The five observers trade rounding error against clipping error in different ways. MinMax never clips and lets the most extreme calibration value set the step. Moving-average MinMax follows typical batch extremes and serves quantization-aware training. Percentile observers clip a chosen tail fraction, MSE search minimizes reconstruction error and therefore protects large values, and KL calibration minimizes information loss and therefore clips rare values regardless of their size. On smooth heavy-tailed data the last three agree within a fraction of a decibel; on data with a small population of large values they disagree sharply, and the right answer depends on whether those values carry signal.
 
 A calibration set needs representative inputs more than it needs many of them. The variance, range-exceedance and domain-shift tests check, respectively, that the statistics are stable, that the ranges cover held-out data and that the held-out data resembles the calibration data. With observers and calibration in hand, Chapter 13 assembles them into the complete post-training quantization pipeline and adds the weight-side techniques that make post-training quantization work on harder models.
 
 ## Further Reading
 
 - Migacz, S. (2017). *8-bit Inference with TensorRT*. NVIDIA GPU Technology Conference.
+- NVIDIA. (2024). *TensorRT 10.1.0 Release Notes*. Documentation. https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/getting-started/release-notes-10/10.1.0.html
+- NVIDIA. (2026). *TensorRT 11.0.0 Release Notes*. Documentation. https://docs.nvidia.com/deeplearning/tensorrt/latest/getting-started/release-notes-11/11.0.0.html
+- Li, Y., et al. (2023). *Q-Diffusion: Quantizing Diffusion Models*. ICCV.
+- Shang, Y., Yuan, Z., Xie, B., Wu, B., Yan, Y. (2023). *Post-training Quantization on Diffusion Models*. CVPR.
 - Jacob, B., et al. (2018). *Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference*. CVPR.
 - Krishnamoorthi, R. (2018). *Quantizing Deep Convolutional Networks for Efficient Inference: A Whitepaper*. arXiv:1806.08342.
 - Wu, H., Judd, P., Zhang, X., Isaev, M., Micikevicius, P. (2020). *Integer Quantization for Deep Learning Inference: Principles and Empirical Evaluation*. arXiv:2004.09602.
