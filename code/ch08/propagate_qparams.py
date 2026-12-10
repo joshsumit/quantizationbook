@@ -2,7 +2,7 @@
 
 A minimal parameter-propagation pass: walk a topologically sorted graph, copy
 quantization parameters through operators that only move, select or compare
-codes, and report every Concat or Add whose inputs arrive in different
+codes, and report every Concat, Add, Max or Min whose inputs arrive in different
 domains. The demo reproduces the chapter's example (the h_q / g_q concat
 conflict), shows a conflict-free concat, and checks numerically that the
 preserving operators really leave codes in the input domain.
@@ -11,19 +11,20 @@ import numpy as np
 
 PRESERVING = {"Reshape", "Transpose", "Flatten", "Squeeze", "Unsqueeze",
               "Slice", "Gather", "MaxPool", "Relu", "Pad"}
+SAME_DOMAIN = {"Concat", "Add", "Max", "Min"}
 
 
 def propagate_qparams(nodes, qp):
-    """nodes: topologically sorted (op, inputs, output); qp: tensor -> (dtype, S, Z).
-    Copies parameters through scale-preserving ops and reports where a
-    concat or elementwise op receives inputs from different domains."""
+    """Propagate domains; report mismatches at Concat, Add, Max and Min."""
     conflicts = []
     for op, inputs, out in nodes:
         src = [qp.get(t) for t in inputs]
         if op in PRESERVING and src[0] is not None:
             qp.setdefault(out, src[0])          # same codes, same meaning
-        elif op in ("Concat", "Add") and None not in src:
-            if len(set(src)) > 1:               # mismatched (dtype, S, Z)
+        elif op in SAME_DOMAIN and None not in src:
+            if len(set(src)) == 1:
+                qp.setdefault(out, src[0])
+            else:                               # mismatched (dtype, S, Z)
                 conflicts.append((out, src))
     return qp, conflicts
 
@@ -46,6 +47,21 @@ def agreeing_concat():
     dom = ("i8", 0.05, -4)
     qp, conflicts = propagate_qparams(nodes, {"a_q": dom, "b_q": dom, "c_q": dom})
     assert qp["a_r"] == qp["b_t"] == dom and conflicts == []
+
+
+def binary_max_requires_matching_domains():
+    """Two-input Max preserves codes only when both inputs share a domain."""
+    nodes = [("Max", ["left", "right"], "maximum")]
+    left = ("u8", 0.0891, 0)
+    right = ("u8", 0.0471, 0)
+    qp, conflicts = propagate_qparams(
+        nodes, {"left": left, "right": right})
+    assert "maximum" not in qp
+    assert conflicts == [("maximum", [left, right])]
+
+    qp, conflicts = propagate_qparams(
+        nodes, {"left": left, "right": left})
+    assert qp["maximum"] == left and conflicts == []
 
 
 def preserving_ops_are_exact():
@@ -71,6 +87,7 @@ def preserving_ops_are_exact():
 def main():
     chapter_example()
     agreeing_concat()
+    binary_max_requires_matching_domains()
     preserving_ops_are_exact()
     print("All checks passed.")
 

@@ -2,7 +2,7 @@
 
 Part I built the vocabulary for representing one tensor. Chapter 4 mapped real values to integer codes with a scale \\(S\\) and a zero-point \\(Z\\), Chapter 5 decided how many tensors share one scale, and Chapter 6 measured the rounding and clipping error that the mapping introduces. All of that describes storage. A quantized model earns its speed only when the hardware computes directly on the codes, multiplying INT8 by INT8 and adding the products in an integer register.
 
-This chapter follows the codes into the arithmetic. It defines the multiply-accumulate and the matrix products built from it, works out how wide the accumulator must be, derives what the zero-points do to a dot product, and shows how a compiler moves every input-independent correction into a single INT32 bias. By the end of the chapter you can write an integer linear layer whose INT32 output is exact, and you know which real number that INT32 value represents. Chapter 9 then converts that INT32 result back to eight bits.
+This chapter follows the codes into the arithmetic. It defines multiply-accumulate and matrix products, lowers convolution to the same GEMM form, bounds accumulator widths, derives the zero-point corrections, and shows how a compiler folds constant corrections into an INT32 bias. By the end, you can trace a linear or convolution layer's exact integer accumulator, including narrow INT16 bounds and the A2Q constraint. Chapter 9 then converts that accumulator back to eight bits.
 
 ## The Running Example for Part II
 
@@ -18,7 +18,15 @@ The input activation is the Part I tensor with observed range [-2.3, 5.1], quant
 | \\(W_2\\) | [64, 256] | INT8 | one \\(S_{w_2,n}\\) per row | 0 |
 | \\(y\\) (output) | [T, 64] | INT8 | 0.05 | -4 |
 
-The table fixes the contract for every tensor in the block. Two choices matter for this chapter: the input activation has a nonzero zero-point, and every weight zero-point is zero. Both are the common deployment pattern described in Chapter 4, and both shape the arithmetic in the rest of this chapter.
+*Table 7.1 — Quantization domains in the Part II running example.*
+
+Table 7.1 fixes the contract for every tensor in the block. Two choices
+matter here: the input activation has a nonzero zero-point, and every weight
+zero-point is zero. This is the common deployment pattern described in
+Chapter 4, and it shapes the arithmetic in this chapter.
+
+Figure 7.1 traces the two layers from the UINT8 input through their INT32
+accumulators to the output domain.
 
 ```text
  x   UINT8 [T, 512]    S = 0.0290196, Z = 79
@@ -50,6 +58,62 @@ A linear layer applied to a batch of \\(T\\) rows is a **GEMM** (general matrix-
 
 In a quantized layer, each MAC multiplies two integer codes and adds the product into an integer **accumulator**, the register that holds the running sum. The rest of this chapter answers two questions about that register: how many bits it needs, and what real value it holds when the loop finishes.
 
+## Convolution as a Matrix Product
+
+A convolution computes a dot product between each output filter and each
+input patch. For an input with \\(C_{\mathrm{in}}\\) channels and a
+\\(k_H \times k_W\\) filter, flattening one patch gives a reduction length
+\\(K = C_{\mathrm{in}} k_H k_W\\). Flattening the output positions into rows
+turns the operation into a GEMM with \\(M = B H_{\mathrm{out}} W_{\mathrm{out}}\\)
+rows and \\(C_{\mathrm{out}}\\) output columns. **im2col** materializes those
+rows as a matrix; **implicit GEMM** computes the same patch addresses while
+loading tiles, avoiding the temporary matrix and its memory traffic. Both use
+the dot-product arithmetic derived in this chapter, with one weight scale per
+output channel.
+
+The zero code in a padded integer tensor does not generally represent real
+zero. The padding value must be \\(Z_x\\), so its centered activation
+\\(q_x-Z_x\\) is zero. For a 3×3 filter at an image corner, five of the nine
+positions lie outside the image. With 64 input channels, that is 320 padded
+values. If \\(Z_x=10\\) and all corresponding weight codes are 1, writing
+code 0 instead of code 10 changes the corrected accumulator by
+\\(-320 \times 10=-3{,}200\\). Listing 7.4 checks the correct padding against
+a dequantized reference and triggers this wrong-padding error deliberately.
+
+**Grouped convolution** divides the input channels into groups; each output
+channel reads only the channels in its group, so its reduction length is
+\\((C_{\mathrm{in}}/G) k_H k_W\\) for \\(G\\) groups. **Depthwise convolution**
+is the special case \\(G=C_{\mathrm{in}}\\), with one spatial filter per input
+channel (or a small channel multiplier). Its reduction length is only
+\\(k_H k_W\\), and the many independent short reductions usually provide less
+weight reuse than a dense convolution. Per-output-channel weight scales keep
+each filter's range independent; depthwise filters make this especially
+useful because each channel has a separate filter and range.
+
+Winograd algorithms reduce the number of multiplications for small spatial
+filters by transforming input tiles and filters before multiplying them.
+Those transforms change value ranges and add rounding points: published
+F(2×2, 3×3) and F(4×4, 3×3) input transforms can grow magnitudes by up to
+4× and 100×, respectively. A conventional INT8 path may therefore use direct
+convolution or im2col, while a Winograd path needs calibrated transformed
+domains or wider intermediates. LoWino demonstrates that quantizing in the
+Winograd domain can preserve accuracy while retaining the reduced
+multiplication count; the transform and quantizer must be designed together.
+
+The companion implementation below uses explicit im2col for clarity. It
+tests both the padding code and grouped/depthwise cases.
+
+```python
+q, real = qconv2d_im2col(x_q, w_q, s_x, s_w, z_x, groups=1)
+wrong, _ = qconv2d_im2col(
+    x_q, w_q, s_x, s_w, z_x, groups=1, pad_code=0)
+assert np.array_equal(real, float_conv2d(x_q, w_q, s_x, s_w, z_x))
+assert not np.array_equal(q, wrong)
+```
+
+*Listing 7.4 — Integer convolution through im2col, including the padding
+pitfall. Full code: `code/ch07/qconv2d_im2col.py`.*
+
 ## Bit Growth and Accumulator Width
 
 Multiplying two \\(b\\)-bit integers produces a result of up to \\(2b\\) bits, and adding \\(K\\) such products adds up to \\(\lceil \log_2 K \rceil\\) more bits. This **bit growth** sets the accumulator width. The product ranges depend on the signedness of the operands:
@@ -61,41 +125,133 @@ Multiplying two \\(b\\)-bit integers produces a result of up to \\(2b\\) bits, a
 | UINT8 × INT8 | [-32,640, 32,385] | yes |
 | sum of two UINT8 × INT8 products | [-65,280, 64,770] | no |
 
-Every single 8-bit product fits in 16 bits. Sums of two products can exceed that range. Two restricted INT8 products sum to at most 32,258, which still fits in INT16. Two full-range products of \\(-128 \times -128\\) sum to 32,768, one past the INT16 maximum of 32,767. That single corner case is one reason Chapter 4's restricted range exists: kernels that add pairs of products in 16-bit registers stay exact when no weight equals -128. Two UINT8 × INT8 products already overflow INT16, which matters for one x86 instruction in Chapter 11.
+*Table 7.2 — Product ranges and the limits of 16-bit pairwise sums.*
 
-For a dot product of length \\(K\\) whose products are bounded by \\(P_{\max}\\) in magnitude, the accumulator must hold \\(A_{\max} = K \cdot P_{\max}\\), and a signed accumulator needs
+Table 7.2 shows why a product that fits in INT16 does not imply a safe
+pairwise sum. Every single 8-bit product fits in 16 bits. Sums of two products can exceed
+that range. Two restricted INT8 products sum to at most 32,258, which still
+fits in INT16. Two full-range products of \\(-128 \times -128\\) sum to
+32,768, one past the INT16 maximum of 32,767. That corner case is one reason
+Chapter 4's restricted range exists: some SIMD instructions form pairwise
+16-bit partial sums so one instruction handles several products in parallel;
+the range restriction prevents the packed sum from saturating. Two UINT8 ×
+INT8 products already overflow INT16, which matters for one x86 instruction
+in Chapter 11.
+
+For a dot product of length \\(K\\) whose products are bounded by
+\\(P_{\max}\\) in magnitude, the accumulator must hold
+\\(A_{\max}=K \cdot P_{\max}\\), and a signed accumulator needs
 
 \\[
 \text{bits}\_{\text{acc}} = 1 + \left\lceil \log_2 (A_{\max} + 1) \right\rceil .
 \\]
 
-For Linear1, \\(K = 512\\) and UINT8 × INT8 products are bounded by \\(255 \times 128 = 32{,}640\\), so \\(A_{\max} = 512 \times 32{,}640 = 16{,}711{,}680\\). This is just below \\(2^{24} = 16{,}777{,}216\\), so 25 signed bits suffice. INT32 is the standard accumulator because it leaves wide headroom. It holds \\(\lfloor (2^{31}-1)/32{,}640 \rfloor = 65{,}793\\) worst-case UINT8 × INT8 terms, or 133,144 worst-case restricted INT8 × INT8 terms. Linear layers in current networks have \\(K\\) in the hundreds to tens of thousands, so INT32 accumulation of 8-bit operands is exact in practice. The headroom shrinks for 16-bit activations, which Chapter 9 covers.
+For Linear1, \\(K=512\\) and UINT8 × INT8 products are bounded by
+\\(255 \times 128=32{,}640\\), so
+\\(A_{\max}=512 \times 32{,}640=16{,}711{,}680\\). This is just below
+\\(2^{24}=16{,}777{,}216\\), so 25 signed bits suffice. INT32 is the standard
+accumulator because it leaves wide headroom. It holds
+\\(\lfloor(2^{31}-1)/32{,}640\rfloor=65{,}793\\) worst-case UINT8 × INT8
+terms, or 133,144 worst-case restricted INT8 × INT8 terms. Linear layers in
+current networks have \\(K\\) in the hundreds to tens of thousands, so INT32
+accumulation of 8-bit operands is exact in practice. The headroom shrinks
+for 16-bit activations, which Chapter 9 covers.
 
-Chapter 2 introduced the two overflow behaviours of integer arithmetic. When the accumulator is too narrow, two's-complement addition **wraps around**: the result is the true sum modulo \\(2^{\text{bits}}\\), so a true sum of 40,000 in an INT16 register reads back as \\(40{,}000 - 65{,}536 = -25{,}536\\). Some instructions **saturate**, clamping the result to the largest or smallest representable value. The word saturation has a second sense in this book. Chapter 3 used it for clipping a real value to the ends of the quantization grid, a deliberate choice made when the range is set. Here it means arithmetic overflow handling inside a register, which no range choice anticipates. Both overflow behaviours are silent: the hardware raises no exception, integer arithmetic has no NaN or infinity to signal the problem, and the output is a plausible-looking wrong number. A saturated result is closer to the truth than a wrapped one and is still wrong. Accumulator width is therefore a correctness property that a kernel must guarantee by construction. Chapter 16 names this failure class Numerical Overflow and shows how to detect it.
+Chapter 2 introduced two overflow behaviors of integer arithmetic. When the
+accumulator is too narrow, two's-complement addition **wraps around**: the
+result is the true sum modulo \\(2^{\text{bits}}\\), so 40,000 in an INT16
+register reads back as \\(40{,}000-65{,}536=-25{,}536\\). Some instructions
+**saturate**, clamping the result to the largest or smallest representable
+value. Chapter 3 used saturation for clipping a real value to the ends of
+the quantization grid; here it means arithmetic overflow handling inside a
+register. Both overflow behaviors are silent: hardware raises no exception,
+integer arithmetic has no NaN or infinity to signal the problem, and the
+output is a plausible-looking wrong number. A saturated result is closer to
+the truth than a wrapped one and is still wrong. Accumulator width is
+therefore a correctness property that a kernel must guarantee by
+construction. Chapter 16 names this failure class Numerical Overflow and
+shows how to detect it.
 
-The scalar kernel below makes the widths explicit. Each product is widened to INT32 before it is added, and the loop starts from a precomputed INT32 bias, which the last sections of this chapter derive.
+The scalar kernel in Listing 7.1 makes the standard widths explicit. Each
+product is widened to INT32 before it is added, and the loop starts from a
+precomputed INT32 bias, which the last sections of this chapter derive.
 
 ```c
 #include <stdint.h>
 
 /* Y[t][n] = sum_k X[t][k] * W[n][k] + bias_fold[n], all in INT32.
-   X: UINT8 activations [T][K], W: INT8 weights [N][K] (row = output channel). */
+   X: UINT8 activations [T][K], W: INT8 weights [N][K]
+   (row = output channel). */
 void qgemm_u8s8_s32(const uint8_t *X, const int8_t *W, const int32_t *bias_fold,
                     int32_t *Y, int T, int N, int K) {
     for (int t = 0; t < T; ++t) {
         for (int n = 0; n < N; ++n) {
-            int32_t acc = bias_fold[n];          /* bias and Z_x * sum(W) folded */
+            int32_t acc = bias_fold[n];          /* folded bias */
             for (int k = 0; k < K; ++k) {
                 /* u8 x s8 product fits in 16 bits: [-32640, 32385] */
                 acc += (int32_t)X[t * K + k] * (int32_t)W[n * K + k];
             }
-            Y[t * N + n] = acc;                  /* scale S_x * S_w[n], zero-point 0 */
+            Y[t * N + n] = acc;                  /* scale S_x * S_w[n], Z = 0 */
         }
     }
 }
 ```
 
 *Listing 7.1 — Reference UINT8 × INT8 GEMM with INT32 accumulation. Full code: `code/ch07/qgemm_u8s8_s32.c`.*
+
+INT16 can serve as the accumulator only when both the product range and
+reduction length fit its signed range. Table 7.3 counts worst-case terms,
+assuming no bias and using the largest absolute product for the full storage
+range.
+
+| Products | Largest absolute product | INT16 worst-case terms |
+|---|---:|---:|
+| INT4 × INT4, full range | 64 | 511 |
+| INT4 × INT8, full range | 1,024 | 31 |
+
+*Table 7.3 — Worst-case INT16 accumulation limits for low-bit products.*
+
+The positive bound is \\(\lfloor 32{,}767/P_{\max}\rfloor\\), where
+\\(P_{\max}\\) is the largest product magnitude. A bias consumes part of
+that headroom. On a symmetric path with \\(Z_x=Z_w=0\\), accumulator-aware
+quantization (A2Q) instead constrains each output row's weight-code
+\\(L_1\\) norm. If activation codes satisfy
+\\(\lvert q_x\rvert \le X_{\max}\\), then
+
+\\[
+\sum_k \lvert q_{w,k}\rvert
+\le \left\lfloor
+\frac{2^{P_{\mathrm{acc}}-1}-1-\lvert b_q\rvert}{X_{\max}}
+\right\rfloor
+\\]
+
+guarantees that the dot product plus its accumulator-domain bias \\(b_q\\)
+stays inside a signed \\(P_{\mathrm{acc}}\\)-bit accumulator. The bound
+reserves space for the bias; setting \\(b_q=0\\) gives the dot-product-only
+form. For \\(P_{\mathrm{acc}}=16\\), \\(X_{\max}=127\\), and zero bias, the
+row norm may be at most \\(\lfloor 32{,}767/127\rfloor=258\\). A row with
+36 INT4 codes equal to 7 and six equal to 1 has norm 258 and worst-case sum
+32,766; adding one more code equal to 1 raises the bound to 32,893 and
+requires a different quantizer or a wider accumulator. A2Q trains weights
+under this constraint and can use sparsity to satisfy it. Asymmetric inputs
+or nonzero weight zero-points require a separate bound for the raw-code
+partial sums and their correction terms. Listing 7.5 checks the capacity
+arithmetic and this row-norm example. FP8 tensor-core
+operations are a separate case: Hopper supports FP8 inputs with FP16 or FP32
+accumulators, so their accumulation precision depends on the selected
+instruction path (Chapter 19).
+
+The following listing checks the INT16 limits and A2Q row-bound example.
+
+```python
+limit = (2**15 - 1) // 127
+weights = np.array([7] * 36 + [1] * 6, dtype=np.int8)
+assert limit == 258 and np.abs(weights).sum() == limit
+assert 127 * np.abs(weights).sum() == 32766
+assert 127 * (np.abs(weights).sum() + 1) > 32767
+```
+
+*Listing 7.5 — INT16 accumulator capacity and an A2Q row-bound example. Full code: `code/ch07/narrow_accum_a2q.py`.*
 
 ## The Accumulator Scale
 
@@ -118,7 +274,11 @@ The integer accumulation itself adds no error. Every product and every sum is ex
 
 ## Zero-Points in the Dot Product
 
-Hardware multiplies raw codes \\(q_x\\) and \\(q_w\\). It has no instruction that subtracts zero-points inside the multiply. Expanding the centred product separates what the hardware computes from what the zero-points add. Writing \\(q_{x,k}\\) and \\(q_{w,k}\\) for one output channel and dropping the channel index,
+Hardware multiplies raw codes \\(q_x\\) and \\(q_w\\). It has no instruction
+that subtracts zero-points inside the multiply. Expanding the centered
+product separates what the hardware computes from what the zero-points add.
+Writing \\(q_{x,k}\\) and \\(q_{w,k}\\) for one output channel and dropping
+the channel index,
 
 \\[
 (q_{x,k} - Z_x)(q_{w,k} - Z_w) = q_{x,k} q_{w,k} - Z_x q_{w,k} - Z_w q_{x,k} + Z_x Z_w ,
@@ -143,7 +303,10 @@ A small example shows that the corrections change the answer substantially. Take
 - Term 4: \\(K Z_x Z_w = 3 \times 1 \times 2 = 6\\).
 - Total: \\(-25 - 5 - 12 + 6 = -36\\).
 
-The centred sum \\((8-2)(4-1) + (-6-2)(7-1) + (3-2)(-5-1) = 18 - 48 - 6 = -36\\) confirms the result. A kernel that returned only Term 1 would report -25, an error of 11 accumulator units or 31% of the true value. Zero-points are part of the arithmetic, and dropping them is a correctness bug.
+The centered sum \\((8-2)(4-1)+(-6-2)(7-1)+(3-2)(-5-1)=-36\\) confirms the
+result. A kernel that returned only Term 1 would report -25, an error of 11
+accumulator units or 31% of the true value. Zero-points are part of the
+arithmetic, and dropping them is a correctness bug.
 
 ### What the Correction Terms Cost
 
@@ -157,20 +320,27 @@ When the weights are symmetric (\\(Z_w = 0\\)), Terms 3 and 4 vanish:
 A = \sum_{k} q_{x,k} q_{w,k} - Z_x \sum_{k} q_{w,k} .
 \\]
 
-Only Term 1 and a precomputed constant remain. This is why the running example, and most deployed systems, quantize weights symmetrically and keep asymmetric activations: the activation zero-point costs nothing at runtime, and the weight zero-point would cost a per-row reduction. Chapter 4 previewed this choice, and the full expansion confirms it.
+Only Term 1 and a precomputed constant remain. This is why the running
+example and most 8-bit deployments quantize weights symmetrically and keep
+asymmetric activations: the activation zero-point costs nothing at runtime,
+and the weight zero-point would cost a per-row reduction. Nonzero weight
+zero-points occur when a quantizer uses an affine weight grid, including the
+asymmetric group-wise INT4 convention in Chapter 20. The full expansion
+applies to both cases.
 
-The listing below computes the expansion for a full GEMM and checks it against the centred product. The shapes in the comments show where each sum lives.
+Listing 7.2 computes the expansion for a full GEMM and checks it against the
+centered product. The shapes in its comments show where each sum lives.
 
 ```python
 import numpy as np
 
 def int_gemm_zp(qx, zx, qw, zw):
-    """qx: [T, K] codes, qw: [N, K] codes. Returns acc = sum (qx-zx)(qw-zw); every value fits INT32."""
+    """qx: [T, K], qw: [N, K]; return sum (qx-zx)(qw-zw)."""
     qx = qx.astype(np.int32); qw = qw.astype(np.int32)
     K = qx.shape[1]
     term1 = qx @ qw.T                          # integer GEMM, [T, N]
-    w_sum = qw.sum(axis=1)                     # [N], offline (depends on weights only)
-    x_sum = qx.sum(axis=1, keepdims=True)      # [T, 1], once per row, shared by all N
+    w_sum = qw.sum(axis=1)                     # [N], weight-only precompute
+    x_sum = qx.sum(axis=1, keepdims=True)      # [T, 1], shared by all N
     return term1 - zx * w_sum - zw * x_sum + K * zx * zw
 
 rng = np.random.default_rng(0)
@@ -212,22 +382,36 @@ With symmetric weights the last term is zero, and the kernel is exactly Listing 
 
 The worked example below traces one output channel of Linear1 through the folded path. It uses four inputs so every number is visible; a real channel has 512. The input values are \\(x = [1.20, -0.75, 3.10, 0.40]\\), the weight row is \\(w = [0.52, -1.0372, 0.25, 0.81]\\), and the bias is \\(b = 0.35\\).
 
-1. Quantize the inputs with \\(S_x = 0.0290196\\), \\(Z_x = 79\\): \\(q_x = [120, 53, 186, 93]\\).
-2. Quantize the weights with \\(S_w = 1.0372/127 = 0.0081669\\), \\(Z_w = 0\\): \\(q_w = [64, -127, 31, 99]\\).
-3. Quantize the bias at \\(S_{\text{acc}} = 0.000237\\): \\(b_q = 1{,}477\\).
+1. Quantize the inputs with \\(S_x = 0.0290196\\), \\(Z_x = 79\\).
+   For the first input, \\(1.20/0.0290196=41.35\\), which rounds to 41;
+   adding 79 gives code 120. The other inputs give 53, 186 and 93:
+   \\(q_x=[120,53,186,93]\\).
+2. Quantize the weights with \\(S_w=1.0372/127=0.0081669\\), \\(Z_w=0\\).
+   For the first weight, \\(0.52/0.0081669=63.67\\), which rounds to 64.
+   The full row becomes \\(q_w=[64,-127,31,99]\\).
+3. Quantize the bias at \\(S_{\text{acc}}=0.000237\\):
+   \\(0.35/0.000237=1{,}476.79\\), which rounds to
+   \\(b_q=1{,}477\\).
 4. Fold offline: \\(\sum q_w = 67\\), so \\(b^{\prime} = 1{,}477 - 79 \times 67 = 1{,}477 - 5{,}293 = -3{,}816\\).
 5. At runtime, compute Term 1: \\(120 \cdot 64 + 53 \cdot (-127) + 186 \cdot 31 + 93 \cdot 99 = 15{,}922\\).
 6. Accumulate: \\(A = -3{,}816 + 15{,}922 = 12{,}106\\).
 
-The accumulator represents \\(12{,}106 \times 0.000237 = 2.8691\\). The float computation \\(w \cdot x + b\\) gives 2.8509. The difference of 0.018 comes entirely from rounding the inputs and weights to codes, which is the error Chapter 6 modelled; the integer arithmetic reproduced the dequantized dot product exactly. Chapter 9 converts this accumulator to the UINT8 hidden activation.
+The accumulator represents \\(12{,}106 \times 0.000237 = 2.8691\\). The
+float computation \\(w \cdot x+b\\) gives 2.8509. The 0.0182 difference is
+dominated by rounding the inputs and weights to codes. INT32 bias
+quantization contributes about 0.000051, and using the rounded accumulator
+scale contributes about 0.000013 to the displayed value. The integer
+arithmetic reproduces the dequantized dot product exactly; Chapter 9 converts
+this accumulator to the UINT8 hidden activation.
 
-The listing performs steps 3 and 4 for a whole layer and then runs the runtime part of the example.
+Listing 7.3 performs steps 3 and 4 for a whole layer and runs the runtime
+part of the example.
 
 ```python
 import numpy as np
 
 def quantize_bias(b, s_x, s_w):
-    """b: [N] float bias; s_w: [N] per-channel weight scales. INT32 at S_x*S_w."""
+    """Quantize [N] float bias to INT32 at per-channel scale S_x*S_w."""
     return np.round(b / (s_x * s_w)).astype(np.int64)
 
 def fold_zero_point(b_q, qw, zx, zw=0):
@@ -244,7 +428,7 @@ qw = np.array([[64, -127, 31, 99]], dtype=np.int8)
 b_fold = fold_zero_point(quantize_bias(np.array([0.35]), s_x, s_w), qw, z_x)
 qx = np.array([120, 53, 186, 93], dtype=np.uint8)
 acc = qw.astype(np.int32) @ qx.astype(np.int32) + b_fold   # one dot + one add
-print(b_fold, acc, acc * s_x * s_w)                         # [-3816] [12106] [2.869]
+print(b_fold, acc, acc * s_x * s_w)        # [-3816] [12106] [2.869]
 ```
 
 *Listing 7.3 — Bias quantization and zero-point folding. Full code: `code/ch07/fold_zero_point_bias.py`.*
@@ -253,9 +437,9 @@ print(b_fold, acc, acc * s_x * s_w)                         # [-3816] [12106] [2
 
 ## Summary
 
-An integer linear layer is a GEMM over 8-bit codes with an INT32 accumulator. Single 8-bit products fit in 16 bits, but sums grow by one bit per doubling of the reduction length, and a 512-input UINT8 × INT8 dot product already needs 25 bits. INT32 holds tens of thousands of worst-case terms, so INT32 accumulation of 8-bit operands is exact in practice. A narrower register wraps or saturates silently, which makes accumulator width a correctness guarantee for the kernel.
+An integer linear layer or convolution reduces products of integer codes into an accumulator. Single 8-bit products fit in 16 bits, but sums grow with the reduction length; INT32 handles ordinary INT8 and UINT8 workloads, while INT16 requires a proven bound. im2col and implicit GEMM expose convolution as the same dot products, provided padding uses the input zero-point. Grouped and depthwise convolutions shorten each reduction, and Winograd trades fewer multiplications for transformed ranges and extra rounding.
 
-The accumulator is a quantized tensor with scale \\(S_x S_{w,n}\\) and zero-point 0. Expanding the zero-points produces four terms: the raw integer dot product, a weight-sum term, an activation-sum term and a constant. Only the activation-sum term depends on the input, and it disappears when weights are symmetric. The bias is quantized to INT32 at the accumulator scale, and the compiler folds the weight-sum and constant terms into it, so the runtime kernel is a raw integer dot product that starts from a precomputed constant.
+The accumulator is a quantized tensor with scale \\(S_x S_{w,n}\\) and zero-point 0. Expanding the zero-points produces four terms: the raw integer dot product, a weight-sum term, an activation-sum term and a constant. Only the activation-sum term depends on the input, and it disappears when weights are symmetric. INT16 accumulator guarantees can be derived from product bounds or enforced with A2Q's row-norm constraint. The bias is quantized to INT32 at the accumulator scale, and the compiler folds input-independent corrections into it.
 
 The accumulator holds an exact INT32 value at a scale near \\(10^{-4}\\). The next layer expects 8-bit codes at a different scale. Before that conversion can be written down, the graph must record which domain every tensor lives in and where the domains change, which is the subject of Chapter 8.
 
@@ -263,5 +447,7 @@ The accumulator holds an exact INT32 value at a scale near \\(10^{-4}\\). The ne
 
 - Jacob, B., et al. (2018). *Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference*. CVPR.
 - Krishnamoorthi, R. (2018). *Quantizing Deep Convolutional Networks for Efficient Inference: A Whitepaper*. arXiv:1806.08342.
-- Google. *gemmlowp: A Small Self-Contained Low-Precision GEMM Library*. Design documentation on zero-points and the low-precision computation scheme.
+- Colbert, I., Pappalardo, A., Petri-Koenig, J. (2023). *A2Q: Accumulator-Aware Quantization with Guaranteed Overflow Avoidance*. ICCV.
+- Li, G., Jia, Z., Feng, X., Wang, Y. (2021). *LoWino: Towards Efficient Low-Precision Winograd Convolutions on Modern CPUs*. ICPP.
 - Khudia, D., et al. (2021). *FBGEMM: Enabling High-Performance Low-Precision Deep Learning Inference*. arXiv:2101.05615.
+- NVIDIA. (2026). *API Card: Hopper Pipeline (wgmma)*. cuBLASDx documentation.
