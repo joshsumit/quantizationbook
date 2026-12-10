@@ -2,7 +2,10 @@
 
 Chapter 4 defined the affine mapping for one tensor with one scale and one zero-point. That arrangement is simple, and it is exactly what Chapter 3's range–resolution trade-off punishes: the scale must cover the largest value anywhere in the tensor, so every other value is quantized with a step sized for the extreme. Real tensors are heterogeneous. The largest weights of different rows of a weight matrix can differ by an order of magnitude or more, some tokens of a sequence produce much larger activations than others, and a few positions inside a tensor can dominate its range.
 
-This chapter introduces **granularity**, the choice of which elements of a tensor share a scale. It defines the standard granularities (per-tensor, per-channel, per-token, per-group and per-block), names the absmax rule that computes a symmetric scale for each, and derives the rule that decides which granularities integer matrix multiplication can use: a scale must be constant along the dimension that a dot product sums over. It then counts the metadata each choice costs, maps granularities to the tensor types and hardware that support them, and previews the structure of transformer activations that makes granularity central in Part IV. Afterwards you will be able to choose a granularity for a weight or activation tensor, compute its scales, and explain why per-channel weight scales cost almost nothing while a standard integer matrix multiplication (GEMM) cannot apply a separate scale to each input channel of the activations.
+This chapter compares granularity choices and derives the axis rule for
+integer matrix multiplication: scales must be constant along the dimension
+summed by a dot product. Worked examples quantify accuracy, metadata and
+kernel trade-offs, including per-token and per-channel schemes.
 
 ## What Granularity Means
 
@@ -46,17 +49,32 @@ with \\(q_{\max} = 127\\) for INT8 and 7 for INT4 under the restricted ranges of
 
 ## The Cost of One Scale per Tensor
 
-A small weight matrix shows why one scale is often too coarse. Suppose a layer has four output channels whose largest weight magnitudes are 0.12, 0.45, 0.08 and 2.1 (illustrative values, though spreads of this size are common in depthwise convolutions and in the projection layers of transformers). A single per-tensor INT8 scale must cover 2.1:
+A small weight matrix shows why one scale is often too coarse. Suppose a layer has four output channels whose largest weight magnitudes are
+0.12, 0.45, 0.08 and 2.1 (illustrative values; this spread occurs in
+depthwise convolutions, which use a separate spatial filter per input channel,
+and in transformer linear layers). A single per-tensor INT8 scale must cover
+2.1:
 
 \\[
 S_{\text{tensor}} = \frac{2.1}{127} \approx 0.016535.
 \\]
 
-Row 0 then spans only \\(0.12 / 0.016535 \approx 7.3\\) steps on each side of zero, so its weights use codes −7 to 7, 15 of the 255 available. Row 2 uses codes −5 to 5. Only the row with the large weights uses the full grid.
+Row 0 spans only \\(0.12 / 0.016535 \approx 7.3\\) steps on each side of
+zero, so its weights use codes −7 to 7, 15 of the 255 available. Row 2 uses
+codes −5 to 5. Only the row with the large weights uses the full grid.
 
-With one scale per output channel, each row gets its own absmax scale: 0.000945, 0.003543, 0.000630 and 0.016535. Row 0's step shrinks by a factor of 17.5, row 1's by 4.7 and row 2's by 26.3, and row 3 is unchanged. Chapter 6 shows that typical rounding error is proportional to the step, so the error on the small rows falls by the same factors. The improvement costs three extra floating-point numbers.
+With one scale per output channel, each row gets its own absmax scale:
+0.000945, 0.003543, 0.000630 and 0.016535. Row 0's step shrinks by 17.5×,
+row 1's by 4.7× and row 2's by 26.25×; row 3 is unchanged. Chapter 6 shows
+that typical rounding error is proportional to the step, so the error on the
+small rows falls by the same factors. The improvement costs three extra
+floating-point numbers.
 
-This pattern explains why per-tensor weight quantization fails on some otherwise well-behaved architectures. Depthwise convolutions, as in MobileNet-family networks, give each channel its own filter, and their per-channel ranges can differ by orders of magnitude; per-tensor INT8 quantization of such layers can lose most of the model's accuracy, while per-channel quantization of the same weights recovers nearly all of it. Batch-norm folding, which merges a normalization layer's per-channel scaling into the preceding weights (Chapter 10), multiplies each output channel by a different factor and widens the spread further.
+This pattern explains why per-tensor weight quantization can lose accuracy in
+depthwise layers: each channel's filter can have a different range. Batch
+normalization folding merges a normalization layer's per-channel scaling into
+the preceding weights (Chapter 10), multiplying each output channel by a
+different factor and widening the spread.
 
 ## The Axis Rule
 
@@ -66,21 +84,38 @@ The integer matrix multiplication at the heart of quantized inference places a h
 y_{t,o} \approx \sum_{k} S_x[t] q_{x}[t,k] \cdot S_w[o] q_{w}[o,k] = S_x[t] S_w[o] \sum_{k} q_{x}[t,k] q_{w}[o,k].
 \\]
 
-The sum on the right is a pure integer dot product, and the whole matrix of them is an ordinary integer GEMM (general matrix multiplication, whose integer form Chapter 7 examines). The scales are applied afterwards as one multiplication per output element, by the outer product of a column of token scales and a row of channel scales. This is why per-tensor, per-channel and per-token scales all run on standard integer hardware at full speed.
+The sum on the right is a pure integer dot product, and the matrix of sums is
+an ordinary integer GEMM (general matrix multiplication, whose integer form
+Chapter 7 examines). The scales are applied afterwards as one multiplication
+per output, by the outer product of the token-scale column and channel-scale
+row; this outer-product rescale is rank one. Per-tensor, per-channel and
+per-token scales therefore fit standard integer GEMM.
 
 A scale that varies along the reduction index \\(k\\) cannot leave the sum. With a per-input-channel weight scale \\(S_w[k]\\) or a per-input-channel activation scale \\(S_x[k]\\), each term of the sum is multiplied by a different factor, and the integer dot product no longer equals the scaled result. The **axis rule** follows: *for an integer GEMM, scales may vary along the output dimension of the weights and the token dimension of the activations, and must be constant along the reduction dimension*. Granularities that break the rule, such as per-group, need either a different kernel structure or conversion to floating point before the multiplication, as later sections describe.
 
-For weights, the rule picks the axis of per-channel quantization: one scale per **output** channel, a row of \\(W\\) in [out, in] layout, axis 0. A convolution weight of shape [out, in, kH, kW] likewise takes one scale per output channel along axis 0, since the reduction runs over the input channels and the kernel window. Quantizing along the wrong axis, a common bug when a framework stores the transposed weight [in, out], produces scales that cannot be factored out of the GEMM, and a kernel that ignores the mismatch computes wrong results. Intermediate representations therefore record the quantization axis explicitly (Chapter 8).
+For weights, the rule picks the axis of per-channel quantization: one scale
+per **output** channel, a row of \\(W\\) in [out, in] layout, axis 0. A
+convolution weight of shape [out, in, kH, kW] likewise takes one scale per
+output channel along axis 0, since the reduction runs over input channels
+and the kernel window. Quantizing along the wrong axis, as can happen with a
+transposed [in, out] weight, produces scales that cannot be factored out of
+the GEMM. Intermediate representations record the quantization axis
+explicitly (Chapter 8).
 
-For activations, the rule permits a scale per token and forbids a scale per input channel. That asymmetry matters more than any other fact in this chapter for large language models, whose activation outliers sit in particular input channels, as the last section of this chapter previews.
+For activations, the rule permits a scale per token and forbids a scale per
+input channel.
 
 ## Per-Tensor and Per-Channel Quantization
 
 **Per-tensor** quantization uses one scale and zero-point for the whole tensor. It has the least metadata and the simplest kernels, and it is the only activation granularity that many integer accelerators support for statically quantized models. It works well for tensors whose values spread evenly across their range, with no isolated extremes.
 
-**Per-channel** quantization gives each output channel of a weight tensor its own scale. It is the standard choice for INT8 weights, and the default for convolution weights in most toolchains, because it follows the axis rule, costs one floating-point number per output channel, and removes the largest source of weight-range mismatch. Per-channel weights are almost always symmetric, which keeps the integer kernel free of weight zero-point terms (Chapter 4). One consequence propagates into the rest of the layer: the accumulator of output channel \\(o\\) has scale \\(S_x S_w[o]\\), different for every channel, so the bias and the later conversion back to 8 bits use per-channel factors too (Chapters 7 and 9).
+**Per-channel** quantization gives each output channel of a weight tensor its own scale. It is the standard choice for INT8 weights, and the default for convolution weights in most toolchains, because it follows the axis rule, costs one floating-point number per output channel, and removes the largest source of weight-range mismatch. Per-channel weights are almost always symmetric, which keeps the integer kernel free of weight zero-point terms (Chapter 4). The INT32 output accumulator (the register holding the integer dot product;
+Chapter 7 develops it) for channel \\(o\\) has scale \\(S_x S_w[o]\\), which
+differs by channel. The bias and later conversion back to 8 bits therefore
+use per-channel factors too (Chapters 7 and 9).
 
-In general, "per-channel" names one axis of a tensor, the channel axis, and gives each index along it one scale shared by every element at that index across all other axes. For weights the channel axis is the output channel, which is the only choice the axis rule permits for an integer GEMM. Chapter 22 applies the same term to cached attention keys, whose channel axis is the head dimension: each key channel gets one scale, shared across the tokens stored in a group. That channel axis is the reduction axis of the query–key product, so such scales cannot be factored out of an integer dot product, and kernels convert the keys to floating point before multiplying, the same approach as for per-group weights later in this chapter.
+Chapter 22 uses **per-channel** for cached attention keys scaled along their
+reduction axis, where the scales cannot factor out of the dot product.
 
 ## Per-Token Quantization
 
@@ -92,100 +127,187 @@ In general, "per-channel" names one axis of a tensor, the channel axis, and give
 
 An illustrative row shows the effect. Suppose a row of 4,096 weights has one weight of 0.9 and all others with magnitude at most 0.05. Per-channel INT4 with absmax gives \\(S = 0.9 / 7 \approx 0.129\\). A weight of 0.05 is then 0.39 steps from zero and rounds to code 0, as does every other typical weight in the row: the whole row collapses to zero except for the outlier. Per-channel INT8 fares better, with \\(S = 0.9/127 \approx 0.0071\\), but typical weights still use only codes −7 to 7. With INT4 groups of 128, only the group containing the outlier pays for it; the other 31 groups get \\(S = 0.05/7 \approx 0.0071\\), the same step that per-channel INT8 achieved, from half the bits.
 
-Per-group scales vary along the reduction dimension, so they violate the axis rule. Kernels handle them in one of two ways. The first computes an integer partial dot product within each group, multiplies it by the group's scale, and adds the scaled partial sums in floating point or in a wider integer format. The second, standard for weight-only quantization, converts each group of weights to FP16 using its scale while loading them, then multiplies in floating point; in the memory-bound decoding of Chapter 1 the conversion hides behind the memory traffic. Chapter 20 develops group-wise weight-only quantization, including packing and per-group zero-points. Listing 5.2 shows the first approach.
+Per-group scales vary along the reduction dimension, so they violate the axis
+rule. One kernel option computes an integer partial dot product in each group,
+multiplies each partial by its scale, then adds the scaled results. This adds
+one floating-point multiply-accumulate per group per output (about \\(K/g\\)
+extra operations); the reduction also leaves the tensor-core K-loop at every
+group boundary, requiring \\(g\\) to align with the matrix-multiply tile and
+partial sums to occupy FP32 registers. W4A8 kernels use two-level scale
+schemes to reduce this cost (Chapter 20). A weight-only kernel can instead
+convert each group to FP16 while loading it, then multiply in floating point;
+during memory-bound decoding the conversion can overlap memory traffic.
+Chapter 20 develops weight-only packing and per-group zero-points. Listing 5.2
+shows the partial-sum approach.
+
+For Gaussian weights, seeded sampling gives a median group absmax of
+2.79\\(\\sigma\\) at \\(g=128\\) and a mean INT4 SQNR of 18.8 dB. A 4096-element
+channel has median absmax 3.77\\(\\sigma\\) and 16.1 dB. Chapter 6's searched
+INT4 clipping optimum is 2.47\\(\\sigma\\) at 18.9 dB, so groups of 128 land
+near that optimum without a range search; a whole-channel absmax is wider.
 
 ## Per-Block Quantization
 
-**Per-block** quantization generalizes groups to tiles. Two forms are in wide use. FP8 recipes for training and inference of large models use two-dimensional weight blocks, such as 128 × 128 tiles each with one scale, combined with 1 × 128 tiles along the input dimension for activations, so that a single outlier affects one tile only. **Microscaling** (MX) formats, standardized by the Open Compute Project, attach one shared scale to every block of 32 consecutive elements and store that scale as an 8-bit power of two (the E8M0 format), so that applying it is an exponent addition. NVIDIA's NVFP4 uses blocks of 16 with an FP8 scale. Hardware with native support for these formats applies the block scales inside the matrix unit, which removes the kernel cost of breaking the axis rule. Chapter 19 covers block scaling and the MX and NVFP4 formats.
+**Per-block** quantization applies one scale to a tile of values. FP8 recipes
+use two-dimensional weight tiles, such as 128 × 128 with one scale per tile,
+and 1 × 128 activation tiles. A dot product over a 128 × 128 weight tile is
+split into 128-wide reduction blocks: the kernel scales each block's partial
+result, then accumulates the partials in FP32. This is the per-group method
+applied at tile granularity.
 
-Listing 5.1 computes absmax scales for the main granularities with one function by choosing the reduction axis, and then runs the per-token × per-channel integer GEMM of the axis rule.
+**Microscaling** (MX) is the Open Compute Project family: MXFP4 stores 32
+four-bit E2M1 values per 8-bit unsigned exponent-only E8M0 scale, a power of
+two (UE8M0 in OCP 1.1). **NVFP4** stores 16 E2M1 values per unsigned UE4M3
+block scale, plus
+one global FP32 tensor scale that extends the block-scale range. Supported
+matrix hardware incorporates these scales into its dot product; Chapter 19
+develops both formats.
+
+the full Listing 5.1 script runs the per-token × per-channel GEMM and compares
+INT8 weight SQNR for per-tensor and per-channel scales on the same seeded
+weight sample.
 
 ```python
 import numpy as np
 
-def absmax_scale(t, axis=None, q_max=127):
-    """Symmetric absmax scale; reduce over `axis` (None = whole tensor)."""
-    amax = np.max(np.abs(t), axis=axis, keepdims=axis is not None)
-    return np.maximum(amax, 1e-12) / q_max
-
 rng = np.random.default_rng(0)
-W = rng.normal(0, 0.02, (4096, 4096))          # [out, in]
-X = rng.normal(0, 1.0, (16, 4096))             # [tokens, in]
-
-s_tensor  = absmax_scale(W)                    # scalar
-s_channel = absmax_scale(W, axis=1)            # [out, 1]: reduce over in
-s_token   = absmax_scale(X, axis=1)            # [tokens, 1]
-g = 128                                        # group size along in
-s_group   = absmax_scale(W.reshape(4096, -1, g), axis=2, q_max=7)  # [out, in/g, 1]
-
-qW = np.clip(np.rint(W / s_channel), -127, 127)        # per-channel codes
-qX = np.clip(np.rint(X / s_token), -127, 127)          # per-token codes
-Y = (qX @ qW.T) * s_token * s_channel.T        # integer GEMM, then rank-1 rescale
+W = rng.normal(0, 0.02, (4096, 4096))
+sample = W[:128, :256]
+qmax = 127
+scale_t = np.max(np.abs(sample)) / qmax
+scale_c = np.max(np.abs(sample), axis=1, keepdims=True) / qmax
+q_t = np.clip(np.rint(sample / scale_t), -qmax, qmax) * scale_t
+q_c = np.clip(np.rint(sample / scale_c), -qmax, qmax) * scale_c
+def sqnr(x, q):
+    return 10 * np.log10(np.sum(x**2) / np.sum((x - q)**2))
+print("per-tensor", f"{sqnr(sample, q_t):.1f} dB")
+print("per-channel", f"{sqnr(sample, q_c):.1f} dB")
 ```
 
-*Listing 5.1 — Absmax scales at per-tensor, per-channel, per-token and per-group granularity, and the integer GEMM with a rank-one rescale that per-token and per-channel scales permit. Full code: `code/ch05/granularity_scales.py`.*
+*Listing 5.1 — INT8 per-tensor and per-channel weight-SQNR comparison.
+Full code, including the per-token by per-channel integer GEMM:
+`code/ch05/granularity_scales.py`.*
 
-When scales vary along the reduction dimension, the rescale moves inside the sum. Listing 5.2 computes a matrix-vector product with group-wise weight scales by forming one partial sum per group and scaling each before adding.
+For the seeded 128 × 256 weight sample, Listing 5.1 prints 40.9 dB for
+per-tensor and 43.2 dB for per-channel INT8. Each output row's scale better
+fits its local range, reducing weight reconstruction error. The full script's
+W8A8 GEMM has 1.21% relative output error.
+
+When scales vary along the reduction dimension, rescaling moves inside the
+sum. Listing 5.2 forms one partial sum per weight group and applies that
+group's scale before adding the result.
 
 ```python
 def groupwise_matvec(x, qW, s_group, g):
-    """y = W x with W stored as codes qW [out, in] and scales s_group [out, in/g]."""
+    """Multiply W [out, in] by x using per-group scales."""
     out, n = qW.shape
-    partial = (qW.reshape(out, n // g, g) * x.reshape(1, n // g, g)).sum(axis=-1)
-    return (partial * s_group).sum(axis=-1)    # scale each group, then add groups
+    blocks = qW.reshape(out, n // g, g) * x.reshape(1, n // g, g)
+    partial = blocks.sum(axis=-1)
+    return (partial * s_group).sum(axis=-1)
 ```
 
-*Listing 5.2 — A group-wise matrix-vector product: one partial dot product per group, scaled by that group's scale. Full code: `code/ch05/groupwise_matvec.py`.*
+*Listing 5.2 — Group-wise matrix-vector product with one scaled partial
+dot product per group. Full code: `code/ch05/groupwise_matvec.py`.*
+
+For the seeded W4A16 example, Listing 5.2 reports 12.2% relative output
+error. This corresponds to about 18.3 dB when expressed as a signal-to-error
+power ratio; Chapter 6 defines SQNR and its assumptions.
 
 ## The Cost of Metadata
 
 Every scale and zero-point is stored alongside the codes and read by the kernel, so finer granularity raises both the model's size and the kernel's work. The storage overhead is easiest to compare in extra bits per element.
 
-| Scheme | Granule | Scale (and zero-point) format | Extra bits per element |
-|---|---|---|---|
+| Scheme | Granule | Scale metadata | Extra bits per element |
+|---|---:|---|---:|
 | Per-tensor | Whole tensor | FP32 | negligible |
-| Per-channel, 4096 × 4096 weight | 4,096 elements | FP32 | 0.008 (16 KiB of scales for 16 MiB of INT8 weights) |
-| Per-block, 128 × 128 | 16,384 elements | FP32 | 0.002 |
-| Per-group, \\(g = 128\\) | 128 elements | FP16 scale | 0.125 |
-| Per-group, \\(g = 128\\), asymmetric | 128 elements | FP16 scale + 4-bit zero-point | 0.156 |
-| Per-group, \\(g = 32\\) | 32 elements | FP16 scale | 0.5 |
-| MXFP4 | 32 elements | 8-bit E8M0 scale | 0.25 (4.25 bits per element in total) |
-| NVFP4 | 16 elements | 8-bit E4M3 scale | 0.5 (4.5 bits per element in total) |
+| Per-channel | 4,096 | FP32 | 0.008 |
+| Per-block | 128 × 128 | FP32 | 0.002 |
+| Per-group, \\(g=128\\) | 128 | FP16 | 0.125 |
+| Asymmetric per-group, \\(g=128\\) | 128 | FP16 + 4-bit zero-point | 0.156 |
+| Per-group, \\(g=32\\) | 32 | FP16 | 0.5 |
+| MXFP4 | 32 | UE8M0 (E8M0) | 0.25 |
+| NVFP4 | 16 | UE4M3 + FP32/tensor | \\(0.5 + 32/n\\) |
+*Table 5.1 — Storage overhead of representative scale granularities.*
 
-The table shows that per-channel and per-block scales are essentially free in storage, while group-wise and block-microscaled formats add a noticeable fraction of a bit to every element. At 4 bits that fraction is material: INT4 weights with FP16 scales per 128-element group occupy 4.125 bits per weight, so the 7B model of Chapter 1 needs about 3.61 GB where pure 4-bit codes would need 3.5 GB, and groups of 32 raise the total to 4.5 bits. Group size is therefore a tuning knob that trades accuracy against size and bandwidth.
+Table 5.1 shows that per-channel and per-block scales add little storage,
+while group-wise and block-microscaled formats add more. At 4 bits, FP16
+scales per 128-element group raise storage to 4.125 bits per weight, so the
+7B model of Chapter 1 needs about 3.61 GB instead of 3.5 GB. Groups of 32
+raise this to 4.5 bits per weight. MXFP4 uses 4.25 bits per element including
+its UE8M0 (E8M0) scale; NVFP4 uses 4.5 bits plus \\(32/n\\) amortized bits per element
+for one FP32 scale over \\(n\\) tensor values. The per-channel row represents
+16 KiB of FP32 scales for 16 MiB of INT8 weights. Group size trades accuracy
+against storage and bandwidth.
 
 The run-time cost follows the same ordering. Per-tensor and per-channel scales are applied once per output element after the integer GEMM. Per-token scales add a reduction over each activation row. Per-group scales add one multiplication per group inside the inner loop, or a conversion of every weight to floating point, and require loading the scales alongside the codes.
 
 ## Which Granularity Where
 
-Granularity is chosen per tensor type, and the options are limited by what the target kernels and hardware implement. The table summarizes typical support as of this writing.
+Granularity is chosen per tensor type, within the options implemented by its
+target kernels and hardware.
 
-| Tensor | Typical granularity | Where it is used |
+| Tensor | Typical granularity | Example use |
 |---|---|---|
-| CNN weights, INT8 | Per-channel, symmetric | TensorFlow Lite, PyTorch, ONNX Runtime, TensorRT, Qualcomm QNN |
-| CNN activations, INT8 | Per-tensor, static | Nearly all integer NPUs and DSPs; the only option on many |
-| LLM weights, 8-bit weights and activations | Per-channel, symmetric | GPU INT8 and FP8 GEMM kernels |
-| LLM activations, 8-bit weights and activations | Per-token, dynamic | GPU kernels in vLLM, TensorRT-LLM and similar runtimes |
-| LLM weights, 4-bit weight-only | Per-group, \\(g\\) = 32 to 128 | GPTQ and AWQ kernels (Chapters 20, 21), llama.cpp blocks of 32 |
-| FP8 weights and activations | Per-tensor, per-row, or 128 × 128 and 1 × 128 blocks | Chapter 19 |
-| MXFP8, MXFP4, NVFP4 | Blocks of 32 or 16 | Hardware with native microscaling support (Chapter 19) |
-| KV cache | Per-tensor or per-head for FP8; per-channel keys (one scale per key channel, shared across a group of tokens) and per-token values at 4 bits and below | Chapter 22 |
+| CNN weights, INT8 | Per-channel, symmetric | TensorFlow Lite, PyTorch, ONNX Runtime |
+| CNN activations, INT8 | Per-tensor, static | Integer NPUs and DSPs |
+| LLM INT8 weights | Per-channel, symmetric | GPU INT8 and FP8 GEMM |
+| LLM INT8 activations | Per-token, dynamic | vLLM, TensorRT-LLM |
+| LLM INT4 weights | Per-group, \\(g\\) = 32–128 | GPTQ, AWQ and K-quants |
+| FP8 weights and activations | Per-row or 2-D blocks | Chapter 19 |
+| MXFP8, MXFP4, NVFP4 | Blocks of 32 or 16 | Chapter 19 |
+| KV cache | Per-tensor, per-head or per-channel | Chapter 22 |
+*Table 5.2 — Typical tensor granularities and deployment contexts.*
 
-The pattern in the table follows from the axis rule and from the bit width. Weights at 8 bits need only per-channel scales. Activations get per-tensor scales where hardware requires static quantization and per-token scales where kernels can afford a run-time reduction. Weights at 4 bits need groups, and the newest formats move block scales into the hardware itself.
+llama.cpp K-quants store 256-element super-blocks with 6-bit sub-block scales
+over groups of 16 or 32 elements (Appendix A). KV-cache key and value axes
+differ by format; Chapter 22 defines those layouts.
+
+For 8-bit weights, per-channel is the common default; use per-token
+activation scales when the runtime can fuse the reduction. Group and block
+scales require kernels that handle scales varying along the reduction
+dimension.
 
 ## Channel-Local and Token-Dynamic Activations
 
-Transformer activations have a structure that the granularities above handle only partly, and it shapes Part IV. Their ranges vary in two directions at once. Along the token dimension, some tokens produce activations far larger than others, and the magnitudes change from input to input; this variation is **token-dynamic**, and per-token scales computed at run time absorb it. Along the hidden dimension, a small number of fixed input channels carry values tens of times larger than the rest, for nearly every token; this variation is **channel-local**.
+Transformer activations vary along two axes. Along the token dimension, some
+tokens produce much larger activations than others, and the magnitudes change
+from input to input; this variation is **token-dynamic**, which per-token
+scales absorb. Along the hidden dimension (the `in` dimension of the next
+linear layer), a few fixed input channels carry values tens of times larger
+than the rest for nearly every token; this variation is **channel-local**.
 
-Channel-local outliers sit on the reduction axis of the next linear layer, so the axis rule forbids the per-input-channel activation scales that would isolate them. With a per-token scale, every token's scale is set by its outlier channels, and the remaining channels of that token receive the coarse resolution that row 0 of the four-channel example received under a per-tensor scale. Chapter 17 measures this structure in real models, and Chapter 18 presents the methods that work around the axis rule: SmoothQuant divides each input channel of the activations by a per-channel factor, largest for the outlier channels, and multiplies the matching column of the weights by the same factor ahead of time, which leaves the product unchanged and needs no run-time scale along the reduction axis, and rotation methods spread each outlier across all channels before quantization.
+Channel-local outliers sit on the reduction axis of the next linear layer, so
+the axis rule forbids per-input-channel activation scales. A per-token scale
+is set by its outlier channels, leaving the other channels with coarser
+resolution. Chapter 17 measures this structure in real models. SmoothQuant
+divides each activation channel by a per-channel factor and multiplies the
+matching weight column by the same factor before inference. Their product
+stays unchanged without a runtime scale along the reduction axis (Chapter
+18). Rotation methods spread each outlier across channels before quantization
+(Chapter 18).
 
 ## Summary
 
-Granularity decides which elements share a scale: the whole tensor, each output channel of the weights, each token of the activations, each group of \\(g\\) weights along the input dimension, or each block of a tiled tensor. Absmax computes a symmetric scale for each granule from its largest magnitude. Finer granules fit local ranges and shrink the step for most elements, as the four-channel example showed with steps up to 26 times finer.
+Granularity decides which elements share a scale: the whole tensor, each
+output channel of the weights, each token of the activations, each group of
+\\(g\\) weights along the input dimension, or each block of a tile. Absmax
+computes a symmetric scale from each granule's largest magnitude. The
+four-channel example showed steps up to 26.25 times finer with per-channel
+scales.
 
-Integer matrix multiplication allows a scale to vary along the output dimension of the weights and the token dimension of the activations, because those scales factor out of the dot product and become a rank-one rescale after the integer GEMM. Scales along the reduction dimension, as in per-group and per-block schemes, require per-group partial sums, conversion to floating point, or hardware with native block scaling. Per-channel weight scales cost under 0.01 bits per weight; per-group scales cost 0.125 to 0.5 bits; MXFP4 and NVFP4 total 4.25 and 4.5 bits per element.
+Integer GEMM lets scales vary along output channels of the weights and
+tokens of the activations; these scales factor out as a rank-one rescale.
+Scales along the reduction dimension require partial sums, floating-point
+conversion or native block scaling. Per-channel scales cost under 0.01 bits
+per weight; per-group scales cost 0.125 to 0.5 bits. MXFP4 uses 4.25 bits per
+element including UE8M0 (E8M0), while NVFP4 uses 4.5 bits plus an amortized
+per-tensor FP32 scale.
 
-Per-channel INT8 weights and per-tensor static activations dominate convolutional deployments; per-token dynamic activations and per-group 4-bit weights dominate language models. Transformer activations combine token-dynamic magnitudes, which per-token scales handle, with channel-local outliers on the reduction axis, which they cannot. Whatever the granularity, each quantized value carries an error, and Chapter 6 analyses where that error comes from, how large it is, and how to measure it.
+Per-channel INT8 weights and per-tensor static activations are common in
+convolutional deployments; per-token dynamic activations and per-group 4-bit
+weights are common in language models. Transformer activations combine
+token-dynamic magnitudes with channel-local outliers on the reduction axis.
+Chapter 6 quantifies the resulting representation error.
 
 ## Further Reading
 
@@ -194,4 +316,7 @@ Per-channel INT8 weights and per-tensor static activations dominate convolutiona
 - Dettmers, T., Lewis, M., Belkada, Y., Zettlemoyer, L. (2022). *LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale*. NeurIPS.
 - Xiao, G., et al. (2023). *SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models*. ICML.
 - Rouhani, B. D., et al. (2023). *Microscaling Data Formats for Deep Learning*. arXiv:2310.10537.
+- Open Compute Project. (2026). *MicroXcaling (MX) Specification, Version 1.1*. Specification.
+- NVIDIA, et al. (2025). *Pretraining Large Language Models with NVFP4*.
+  arXiv:2509.25149.
 - DeepSeek-AI (2024). *DeepSeek-V3 Technical Report*. arXiv:2412.19437. (Block-wise FP8 scaling.)

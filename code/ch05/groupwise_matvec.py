@@ -1,4 +1,4 @@
-"""Chapter 5, Listing 5.2 -- matrix-vector product with group-wise weight scales.
+"""Chapter 5, Listing 5.2 -- matrix-vector product with per-group weight scales.
 
 Per-group scales vary along the reduction dimension, so they cannot leave the
 dot product. The kernel forms one partial dot product per group, scales it by
@@ -11,17 +11,18 @@ import numpy as np
 
 
 def groupwise_matvec(x, qW, s_group, g):
-    """y = W x with W stored as codes qW [out, in] and scales s_group [out, in/g]."""
+    """Multiply W [out, in] by x using per-group scales."""
     out, n = qW.shape
-    partial = (qW.reshape(out, n // g, g) * x.reshape(1, n // g, g)).sum(axis=-1)
-    return (partial * s_group).sum(axis=-1)    # scale each group, then add groups
+    blocks = qW.reshape(out, n // g, g) * x.reshape(1, n // g, g)
+    partial = blocks.sum(axis=-1)
+    return (partial * s_group).sum(axis=-1)
 
 
 def quantize_groupwise(W, g, q_max=7):
     """Symmetric absmax INT4 codes with one scale per g consecutive inputs."""
     out, n = W.shape
     Wg = W.reshape(out, n // g, g)
-    s_group = np.maximum(np.abs(Wg).max(axis=-1), 1e-12) / q_max      # [out, in/g]
+    s_group = np.maximum(np.abs(Wg).max(axis=-1), 1e-12) / q_max
     qW = np.clip(np.rint(Wg / s_group[..., None]), -q_max, q_max)
     return qW.reshape(out, n).astype(np.int8), s_group
 
@@ -42,10 +43,11 @@ def outlier_row_example(n=4096, g=128):
     s_int8 = 0.9 / 127
     q_int4 = np.clip(np.rint(row / s_int4), -7, 7)
     q_int8 = np.clip(np.rint(row / s_int8), -127, 127)
-    print(f"per-channel INT4: S = {s_int4:.3f}, 0.05 is {0.05 / s_int4:.2f} steps;"
-          f" nonzero codes {np.count_nonzero(q_int4)} of {n}")
+    print(f"per-channel INT4: S={s_int4:.3f}, "
+          f"0.05 is {0.05 / s_int4:.2f} steps")
+    print(f"nonzero codes {np.count_nonzero(q_int4)} of {n}")
     assert round(s_int4, 3) == 0.129 and round(0.05 / s_int4, 2) == 0.39
-    assert np.count_nonzero(q_int4) == 1        # everything but the outlier -> 0
+    assert np.count_nonzero(q_int4) == 1
     typical = np.delete(q_int8, 1000)
     assert round(s_int8, 4) == 0.0071 and np.abs(typical).max() == 7
 
@@ -70,14 +72,15 @@ def main():
     y_deq = dequantize_groupwise(qW, s_group, g) @ x
     assert np.allclose(y, y_deq, rtol=1e-12, atol=1e-12)
 
-    # With INT8 activations the partial sums are pure integers; the per-token
-    # activation scale factors out of every group because it is constant along in.
+    # With INT8 activations, the per-token scale factors out of the reduction.
     s_x = np.abs(x).max() / 127
     qx = np.clip(np.rint(x / s_x), -127, 127).astype(np.int8)
     partial = (qW.reshape(out, n // g, g).astype(np.int32)
-               * qx.reshape(1, n // g, g).astype(np.int32)).sum(axis=-1)   # INT32
+               * qx.reshape(1, n // g, g).astype(np.int32)).sum(axis=-1)
     y_int = s_x * (partial * s_group).sum(axis=-1)
-    assert np.allclose(y_int, groupwise_matvec(qx.astype(np.float64), qW, s_group, g) * s_x)
+    expected_int = groupwise_matvec(
+        qx.astype(np.float64), qW, s_group, g) * s_x
+    assert np.allclose(y_int, expected_int)
 
     y_ref = W @ x
     rel = np.linalg.norm(y - y_ref) / np.linalg.norm(y_ref)

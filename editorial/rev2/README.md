@@ -58,7 +58,7 @@ Project rules that also apply: [../style_guide.md](../style_guide.md), [../conce
 
 ## 5. Exact steps to finish
 
-Run one step at a time, and commit after each one. Steps 1 and 2 are complete; resume at Step 3. To limit usage, do one row of the step 3 table per session.
+Run the revision rows in table order and commit after each row. Steps 1 and 2 are complete; resume at Step 3. After a row passes its checks and is committed, continue directly to the next row without waiting for another author prompt.
 
 ### Step 1: Checkpoint
 ```bash
@@ -134,4 +134,4 @@ Commit, then ask the author whether to push and open a PR.
 
 ## 6. Cost guidance
 
-The full plan launched 13 editors at once and was stopped for budget. Running one row of step 3 per session, or two small rows together, keeps each session affordable. Steps 5 and 6 are each about one session.
+The full plan launched 13 editors at once and was stopped for budget. Continue sequentially, with only one revision row in progress at a time; do not pause between completed rows or launch all rows in parallel. Steps 5 and 6 are each about one session.
