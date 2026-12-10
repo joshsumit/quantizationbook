@@ -2,9 +2,9 @@
 
 `kv_cache_bytes` counts 2 x layers x kv_heads x head_dim x tokens x batch elements (keys and
 values) at `bits` per element plus `meta_bits` per group of `group` elements (scale, and offset
-if asymmetric). The demo reproduces Chapter 22's numbers for the running example (32 layers,
-8 KV heads of 128 dims): 128 KiB per token, the context table, the 84.8 GB capacity check, the
-decode-step traffic bounds (25.3 / 15.1 / 8.6 ms) and the format table down to INT2 at 12 GiB.
+if asymmetric). The demo reproduces Chapter 22's GQA and MLA cache sizes, the NVFP4
+metadata estimate, the context table, the 84.8 GB capacity check, the decode-step
+traffic bounds, and the format table down to INT2.
 """
 
 def kv_cache_bytes(layers, kv_heads, head_dim, tokens, batch=1,
@@ -14,8 +14,9 @@ def kv_cache_bytes(layers, kv_heads, head_dim, tokens, batch=1,
     bits_per_elem = bits + (meta_bits / group if group else 0)
     return elems * bits_per_elem / 8
 
-# kv_cache_bytes(32, 8, 128, 32768, 16) / 2**30                         -> 64.0
-# kv_cache_bytes(32, 8, 128, 32768, 16, bits=2, group=32, meta_bits=32) / 2**30 -> 12.0
+# kv_cache_bytes(32, 8, 128, 32768, 16) / 2**30 -> 64.0
+# kv_cache_bytes(32, 8, 128, 32768, 16, bits=2, group=32, meta_bits=32) / 2**30
+# -> 12.0
 
 
 GiB, MiB, KiB, GB = 2**30, 2**20, 2**10, 1e9
@@ -41,6 +42,16 @@ if __name__ == "__main__":
     print(f"per token: {per_token:,.0f} bytes = {per_token / KiB:.0f} KiB "
           f"(MHA with 32 KV heads: {kv_cache_bytes(32, 32, 128, 1) / KiB:.0f} KiB)")
     assert per_token == 131_072 and kv_cache_bytes(32, 32, 128, 1) == 512 * KiB
+
+    gqa_values = 2 * 8 * 128
+    mla_values = 512 + 64
+    gqa_bf16 = 32 * gqa_values * 2
+    mla_bf16 = 32 * mla_values * 2
+    assert gqa_values == 2048 and mla_values == 576
+    assert gqa_bf16 == 128 * KiB and mla_bf16 == 36 * KiB
+    assert gqa_bf16 / 2 == 64 * KiB and mla_bf16 / 2 == 18 * KiB
+    print(f"GQA: {gqa_values} values/layer/token, {gqa_bf16 / KiB:.0f} KiB BF16")
+    print(f"MLA: {mla_values} values/layer/token, {mla_bf16 / KiB:.0f} KiB BF16")
 
     for T, one, b16 in ((4096, 0.5, 8), (8192, 1, 16), (32768, 4, 64), (131072, 16, 256)):
         a, b = kv_cache_bytes(**RUNNING, tokens=T) / GiB, kv_cache_bytes(**RUNNING, tokens=T, batch=16) / GiB
@@ -68,6 +79,7 @@ if __name__ == "__main__":
                ("INT8, FP16 scale per token and head", 8, 128, 16, 32.5, 1.97),
                ("INT4 g32, FP16 scale + offset", 4, 32, 32, 20, 3.2),
                ("INT4 g128, FP16 scale + offset", 4, 128, 32, 17, 3.76),
+               ("NVFP4, FP8 scale per 16", 4, 16, 8, 18, 3.56),
                ("INT2 (KIVI) g32", 2, 32, 32, 12, 5.33)]
     for name, bits, group, meta, gib, ratio in formats:
         size = kv_cache_bytes(**RUNNING, tokens=32768, batch=16, bits=bits, group=group, meta_bits=meta)

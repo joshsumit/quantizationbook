@@ -1,6 +1,6 @@
 ﻿# Chapter 21: GPTQ, AWQ, and Output-Aware Weight Rounding
 
-Chapter 20 fixed the storage side of 4-bit weights: the INT4 grid, group-wise scales, packing, and the fused kernels that consume them. It ended with a weakness. Round-to-nearest gives every weight the closest code on its group's grid, and that choice ignores the activations the weight will multiply. At 8 bits the omission costs little, because the grid is fine. At 4 bits and below, it decides whether a model keeps its accuracy.
+Chapter 20 fixed the storage side of 4-bit weights: the INT4 grid, group-wise scales, packing, and the fused kernels that consume them. It ended with a weakness. Round-to-nearest gives every weight the closest code on its group's grid, and that choice ignores the activations the weight will multiply. At 8 bits the grid is finer; at 4 bits and below, aligned errors on high-energy channels can dominate the layer's output error.
 
 This chapter replaces per-weight rounding with rounding that targets the layer's output. It extends the round-to-nearest baseline to group scales, states the layer-wise reconstruction objective, explains through the Optimal Brain Surgeon idea why the matrix \\(X^\top X\\) measures sensitivity, and then develops the two methods that dominate practice. GPTQ chooses codes one column at a time and pushes each rounding error onto the columns not yet quantized. AWQ rescales input channels so that the channels carrying large activations get finer effective steps. Both run offline on a small calibration set and produce ordinary group-wise INT4 checkpoints, so the kernels of Chapter 20 run them unchanged. After reading the chapter you will be able to run both algorithms by hand on a small example, explain their hyperparameters, and choose between them.
 
@@ -34,13 +34,27 @@ The problem is a constrained integer least-squares problem, and solving it exact
 
 Optimal Brain Surgeon (OBS) is a 1990s pruning method that answers a narrow question exactly: if one weight is forced to a given value, how should the remaining weights change to keep the quadratic loss as small as possible? GPTQ applies the same answer to quantization, where "forced to a given value" means "rounded to the grid". In this section \\(j\\) indexes the weight being fixed, the same index GPTQ uses for its columns.
 
-Fix weight \\(j\\) to its grid value, which creates an error \\(e = w_j - \hat w_j\\). The best compensating change to the still-free weights is
+Fix weight \\(j\\) to its grid value and define \\(e = w_j - \hat w_j\\). The
+chapter's weight error convention is \\(\Delta_j = \hat w_j - w_j\\), so
+\\(e=-\Delta_j\\). The best change \\(\delta\\) to the current weights must satisfy
+\\(\delta_j=-e\\). Minimize the quadratic loss increase
+\\(\tfrac12\delta^\top H\delta\\) subject to that constraint. Its Lagrangian is
+\\(\tfrac12\delta^\top H\delta + \lambda(\delta_j+e)\\), whose derivative gives
+\\(H\delta+\lambda e_j=0\\), and therefore
 
 \\[
-\delta = -\frac{e}{[H^{-1}]_{jj}} \, H^{-1}_{:,j},
+\delta = -\lambda H^{-1}e_j,\qquad
+\lambda = \frac{e}{[H^{-1}]_{jj}},\qquad
+\delta = -\frac{e}{[H^{-1}]_{jj}}H^{-1}_{:,j}.
 \\]
 
-and the loss rises by \\(e^2 / (2[H^{-1}]_{jj})\\). The column \\(H^{-1}_{:,j}\\) encodes how the other weights can imitate weight \\(j\\): if two input channels are nearly collinear, the inverse Hessian has a large entry linking them, and the update moves the partner weight to absorb the error. After the update, weight \\(j\\) leaves the free set, and the inverse Hessian of the remaining weights follows from one rank-one correction (the Schur complement),
+Substituting this solution into the quadratic gives the loss increase
+\\(\tfrac12\delta^\top H\delta=e^2/(2[H^{-1}]_{jj})\\). The column
+\\(H^{-1}_{:,j}\\) encodes how the other weights can imitate weight \\(j\\): if
+two input channels are nearly collinear, the inverse Hessian has a large entry
+linking them, and the update moves the partner weight to absorb the error. After
+the update, weight \\(j\\) leaves the free set, and the inverse Hessian of the
+remaining weights follows from one rank-one correction (the Schur complement),
 
 \\[
 H^{-1} \leftarrow H^{-1} - \frac{H^{-1}_{:,j} \, H^{-1}_{j,:}}{[H^{-1}]_{jj}} .
@@ -56,7 +70,18 @@ GPTQ quantizes the columns of \\(W\\) in one fixed order for all rows at once. B
 2. Compute each row's error \\(e = w_j - \hat w_j\\).
 3. Update the not-yet-quantized columns \\(j + 1, \dots\\) of every row with the OBS rule.
 
-The rank-one downdates of \\(H^{-1}\\) are equivalent to reading rows of the upper Cholesky factor \\(U\\) of \\(H^{-1}\\) (with \\(H^{-1} = U^\top U\\)). GPTQ therefore computes \\(U\\) once, and the update for column \\(j\\) becomes \\(W_{:, j+1:} \mathrel{-}= (e / U_{jj})\,U_{j, j+1:}\\). The Cholesky form is also numerically more stable than repeated downdates in FP32.
+The Schur-complement downdate explains GPTQ's Cholesky-row update. Factor
+\\(H^{-1}=U^\top U\\), where \\(U\\) is upper triangular. Eliminating the
+already-quantized columns leaves the Schur complement represented by the
+trailing factor \\(U_{j:,j:}\\). Its first row gives the conditional ratios
+\\(U_{jk}/U_{jj}\\) for the remaining columns, so the exact compensation
+\\(-e[H^{-1}]_{jk}/[H^{-1}]_{jj}\\) becomes \\(-eU_{jk}/U_{jj}\\). GPTQ computes
+\\(U\\) once and updates with
+\\(W_{:,j+1:} \mathrel{-}= (e/U_{jj})U_{j,j+1:}\\). Each choice narrows the
+remaining correction directions, so column order affects the result. A 2025
+analysis proves that GPTQ run back-to-front is mathematically identical to
+Babai's nearest-plane algorithm on the lattice induced by the layer Hessian;
+the practical forward sweep here is not that ordering.
 
 ### Worked Example: Error Compensation
 
@@ -96,6 +121,9 @@ The result is \\(\hat w = [0.4,\ 0.5,\ -0.2]\\). The outputs become \\([0.78,\ 0
 | RTN | [0.4, 0.6, −0.2] | 0.09 | 0.014174 |
 | GPTQ | [0.4, 0.5, −0.2] | 0.11 | 0.002874 |
 
+*Table 21.1 — Weight-space and output-space errors for the illustrative GPTQ sweep.*
+
+Table 21.1 contrasts weight error with the output objective that GPTQ minimizes.
 GPTQ rounded 0.56 down to 0.5, the farther code, and its weights sit farther from the originals than RTN's. The output error is nearly five times smaller because the errors on the correlated channels now point in opposite directions. The lesson: the best code for a weight depends on the codes chosen for the weights that share its inputs, and the inverse Hessian is the bookkeeping that tracks this.
 
 ### Lazy Batch Updates
@@ -103,12 +131,14 @@ GPTQ rounded 0.56 down to 0.5, the farther code, and its weights sit farther fro
 Updating all remaining columns after every single column makes GPTQ memory-bound: each step touches the whole trailing matrix for a rank-one change. GPTQ therefore processes columns in blocks of \\(B = 128\\). Within a block it applies the updates only to the block's own columns and accumulates the block's errors. When the block finishes, one matrix multiply applies the accumulated update to all columns to the right. The arithmetic is identical; the trailing update becomes a GEMM that runs at tensor-core speed.
 
 ```text
- columns of W  ->   [ done | done | block b (sweep column by column) | remaining ...           ]
-                                    ^ per-column OBS updates stay       ^ one GEMM update per block
-                                      inside the block                    E_b  x  U[b, rest]
+ columns of W -> [ done | block b (sweep columns) | remaining ... ]
+                         ^ per-column updates     ^ one GEMM update
 ```
 
 *Figure 21.1 — GPTQ lazy batch updates. Rank-one updates stay inside the current 128-column block; the trailing columns receive one batched update when the block completes.*
+
+Figure 21.1 shows how the block sweep turns many trailing rank-one updates into
+one matrix multiplication.
 
 ### Damping
 
@@ -120,21 +150,23 @@ GPTQ's quality depends on the column order. Columns quantized early have many fr
 
 Act-order interacts with group-wise scales. GPTQ computes a group's scale when the sweep reaches the group's first column, from the weights as updated so far. If groups follow the permuted order, the group of input column \\(k\\) is no longer \\(\lfloor k/g \rfloor\\), and the checkpoint must store a group index for every input column (`g_idx`). The kernel then gathers scales through that index, or the runtime permutes the activations and the weight rows to restore contiguous groups. Both options cost kernel time, which is why some toolkits offer a static-groups mode that computes all group scales from the original weights before the sweep and keeps groups contiguous while still visiting columns in act-order.
 
-Listing 21.1 shows the core of GPTQ without blocking or groups: damping, the Cholesky factor of the inverse Hessian, and the column sweep. Applied to the worked example with damping set to zero, it returns [0.4, 0.5, −0.2].
+Listing 21.1 shows the core of GPTQ without blocking or groups: damping, the
+Cholesky factor of the inverse Hessian, and the column sweep. Applied to the
+worked example with damping set to zero, it returns [0.4, 0.5, −0.2].
 
 ```python
 def gptq_quantize_rows(W, X, quant, damp=0.01):
     """W: [out, in]; X: [tokens, in]; quant: rounds a column to the grid."""
     W = W.astype(np.float64).copy()
     H = 2.0 * X.T @ X
-    H += damp * np.mean(np.diag(H)) * np.eye(H.shape[0])   # damping
+    H += damp * np.mean(np.diag(H)) * np.eye(H.shape[0])
     Hinv = np.linalg.inv(H)
-    U = np.linalg.cholesky(Hinv).T                         # upper factor: H^-1 = U^T U
+    U = np.linalg.cholesky(Hinv).T                         # H^-1 = U^T U
     Q = np.zeros_like(W)
     for j in range(W.shape[1]):
         Q[:, j] = quant(W[:, j])
         err = (W[:, j] - Q[:, j]) / U[j, j]
-        W[:, j + 1:] -= np.outer(err, U[j, j + 1:])        # spread error forward
+        W[:, j + 1:] -= np.outer(err, U[j, j + 1:])
     return Q
 ```
 
@@ -142,11 +174,22 @@ def gptq_quantize_rows(W, X, quant, damp=0.01):
 
 ### Running GPTQ on a Model
 
-GPTQ quantizes a model one transformer block at a time. It runs the calibration set through the already-quantized earlier blocks, collects each linear layer's inputs, accumulates \\(H\\) as a running sum of \\(2x x^\top\\) over tokens, and quantizes the block's layers. Feeding quantized outputs forward lets later layers compensate for the errors of earlier ones. The typical calibration set holds 128 sequences of 2048 tokens. A 7B-class model quantizes in minutes on one GPU, and the original paper quantized 175B-parameter models in about four GPU hours.
+GPTQ quantizes a model one transformer block at a time. It runs the calibration
+set through the already-quantized earlier blocks, collects each linear layer's
+inputs, and accumulates \\(H\\) as a running sum of \\(2x_t^\top x_t\\), where
+\\(x_t\\) is one token row of \\(X\\). Feeding quantized outputs forward lets
+later layers compensate for the errors of earlier ones. The original GPTQ
+experiment used 128 segments of 2,048 tokens sampled from C4, a public web-text
+corpus; AWQ used the Pile, another public text corpus. These counts describe the
+papers' setups, not a guarantee of calibration sufficiency for every model:
+longer or more varied inputs can add distinct directions to \\(H\\), while a
+small set can leave it rank-deficient. Expert-routed layers can be starved of
+calibration tokens when few samples reach an expert. Use Chapter 12's variance,
+range-exceedance and domain-shift tests to check calibration stability.
 
 ## AWQ
 
-AWQ (activation-aware weight quantization) starts from an observation about salient weights. In LLM layers, a small fraction of input channels, on the order of 1%, carry systematically large activations (the outlier channels of Chapter 17). Keeping the weights in those channels at FP16 recovers most of the accuracy lost to RTN, but a mixed FP16/INT4 matrix is awkward for kernels. AWQ protects those channels with a scaling transform and leaves every weight in INT4.
+AWQ (activation-aware weight quantization) starts from an observation about salient weights. In LLM layers, a small set of input channels carry systematically large activations (the outlier channels of Chapter 17). Keeping the weights in those channels at FP16 recovers much of the accuracy lost to RTN, but a mixed FP16/INT4 matrix is awkward for kernels. AWQ protects those channels with a scaling transform and leaves every weight in INT4.
 
 ### The Scaling Transform
 
@@ -166,7 +209,10 @@ s_k = \bar{x}_k^{\,\alpha}, \qquad \alpha \in \{0, 0.05, 0.10, \dots, 0.95\},
 
 and selects the **scaling exponent** \\(\alpha\\) whose quantized layer gives the smallest output error on the calibration inputs. SmoothQuant's migration strength (Chapter 18) uses the same symbol. This book calls AWQ's \\(\alpha\\) the scaling exponent because it shapes only how the weights round, while the activations stay in 16-bit floating point. The search is a grid because the error, after rounding, is a jagged function of \\(\alpha\\) with no useful derivative. Implementations normalize \\(s\\) by a constant for numerical range; under absmax scaling, multiplying every column of a group by the same constant leaves the quantized result unchanged, so the normalization does not affect the choice. AWQ also runs a second, smaller search that shrinks each group's clipping range slightly below its absmax, trading clipping error on the largest weights for a finer step on the rest.
 
-The division by \\(s\\) has to happen somewhere at no run-time cost. AWQ folds it into the operation that produces \\(X\\). For the query, key and value projections and for the MLP gate and up projections, the input comes from an RMSNorm, and \\(1/s\\) folds into the norm's \\(\gamma\\) vector. For the MLP down projection, \\(1/s\\) folds into the output rows of the up projection. For the attention output projection, it folds into the value projection's output rows when the shapes match; with grouped-query attention the value projection has fewer output channels than the output projection has inputs (1024 versus 4096 in the running example), and implementations skip that pair.
+The division by \\(s\\) has to happen somewhere at no run-time cost. AWQ folds it into the operation that produces \\(X\\). For the query, key and value projections and for the MLP gate and up projections, the input comes from an RMSNorm, and \\(1/s\\) folds into the norm's \\(\gamma\\) vector. For the MLP down projection, \\(1/s\\) folds into the output rows of the up projection. For the attention output projection, it folds into the value projection's output
+rows when the shapes match; with grouped-query attention the value projection
+has fewer output channels than the output projection has inputs (1024 versus
+4096 in the running example), and implementations skip that pair.
 
 ### Worked Example: The Alpha Search
 
@@ -177,16 +223,24 @@ W = \begin{bmatrix} 0.23 & -0.31 & 0.50 & 0.12 \\\\ -0.17 & 0.44 & -0.26 & 0.35 
 X = \begin{bmatrix} 4.1 & 0.6 & -0.5 & 0.9 \\\\ -3.8 & 0.4 & 0.7 & -1.1 \\\\ 4.4 & -0.5 & 0.6 & 0.8 \\\\ -3.7 & 0.7 & -0.4 & 1.0 \end{bmatrix}.
 \\]
 
-The mean magnitudes are \\(\bar x = [4.00,\ 0.55,\ 0.55,\ 0.95]\\). For each \\(\alpha\\), scale the columns of \\(W\\) by \\(s = \bar x^{\alpha}\\), quantize each row with \\(S = \max|w|/7\\), divide back by \\(s\\), and measure the mean squared output error over the 4 × 2 outputs. The table follows row 0, whose largest weight starts in channel 2.
+The mean magnitudes are \\(\bar x = [4.00,\ 0.55,\ 0.55,\ 0.95]\\). For each
+\\(\alpha\\), scale the columns of \\(W\\) by \\(s = \bar x^{\alpha}\\), quantize
+each row with \\(S = \max|w|/7\\), divide back by \\(s\\), and measure the mean
+squared output error over the 4 × 2 outputs. Table 21.2 reports row 0's group
+step and the effective steps of its salient and ordinary channels.
 
-| \\(\alpha\\) | \\(s_0\\) | Row 0 scaled weights | Row 0 step \\(S\\) | Effective step, channel 0 | Effective step, channels 1–2 | Output MSE |
-|---|---|---|---|---|---|---|
-| 0.0 | 1.000 | [0.230, −0.310, 0.500, 0.120] | 0.0714 | 0.0714 | 0.0714 | 0.004158 |
-| 0.2 | 1.320 | [0.303, −0.275, 0.444, 0.119] | 0.0634 | 0.0480 | 0.0714 | 0.000982 |
-| 0.4 | 1.741 | [0.400, −0.244, 0.394, 0.118] | 0.0572 | 0.0329 | 0.0727 | 0.000060 |
-| 0.6 | 2.297 | [0.528, −0.217, 0.349, 0.116] | 0.0755 | 0.0329 | 0.1081 | 0.000702 |
-| 0.8 | 3.031 | [0.697, −0.192, 0.310, 0.115] | 0.0996 | 0.0329 | 0.1607 | 0.000669 |
+| \\(\alpha\\) | \\(s_0\\) | Row 0 step \\(S\\) | Effective step, channel 0 | Effective step, channels 1–2 | Output MSE |
+|---|---|---|---|---|---|
+| 0.0 | 1.000 | 0.0714 | 0.0714 | 0.0714 | 0.004158 |
+| 0.2 | 1.320 | 0.0634 | 0.0480 | 0.0714 | 0.000982 |
+| 0.4 | 1.741 | 0.0572 | 0.0329 | 0.0727 | 0.000060 |
+| 0.6 | 2.297 | 0.0755 | 0.0329 | 0.1081 | 0.000702 |
+| 0.8 | 3.031 | 0.0996 | 0.0329 | 0.1607 | 0.000669 |
 
+*Table 21.2 — AWQ scaling exponent, effective steps and output error for the illustrative group.*
+
+Table 21.2 shows why the search evaluates the layer output instead of selecting
+the largest scale: its error falls and then rises as the group maximum changes.
 The effective step of a column is \\(S/s_k\\). Up to \\(\alpha = 0.4\\), channel 0's effective step shrinks from 0.0714 to 0.0329 while channels 1 and 2 keep roughly their original step, and the output MSE falls from 0.004158 to 0.000060 (part of that drop is luck: at \\(\alpha = 0.4\\) the scaled weight 0.400 lands exactly on code 7). Beyond \\(\alpha \approx 0.39\\), channel 0's scaled weight becomes the largest in its group. From then on the group step grows with \\(s_0\\): channel 0's effective step stays fixed at \\(0.23/7 = 0.0329\\), and every other channel in the group gets coarser, reaching 0.1607 at \\(\alpha = 0.8\\). The full 20-point grid selects \\(\alpha = 0.40\\). The MSE column jumps up and down between grid points (at \\(\alpha = 0.05\\) it is 0.007400), which is why AWQ searches a grid and keeps the best point.
 
 The lesson is the group-max side effect. Scaling a salient channel helps only while the scaled weight stays below the group's absmax. Once it becomes the maximum, further scaling coarsens its neighbors in the same group. Small groups make the side effect more frequent, because a salient weight is more likely to be the largest in a group of 32 than in a group of 128.
@@ -196,16 +250,16 @@ Listing 21.2 shows the search. The `quant_rows` argument is any group-wise quant
 ```python
 def awq_search(W, X, quant_rows, n_grid=20):
     """Pick s = mean|x|^alpha per input channel minimising output MSE."""
-    sx = np.abs(X).mean(axis=0)                            # activation saliency
+    sx = np.abs(X).mean(axis=0)
     Y = X @ W.T
     best = (np.inf, 0.0, np.ones_like(sx))
     for alpha in np.arange(n_grid) / n_grid:
         s = sx ** alpha
-        Wq = quant_rows(W * s) / s                         # quantize scaled columns
+        Wq = quant_rows(W * s) / s
         mse = np.mean((X @ Wq.T - Y) ** 2)
         if mse < best[0]:
             best = (mse, alpha, s)
-    return best        # fold 1/s into the previous op (RMSNorm gamma or Linear)
+    return best
 ```
 
 *Listing 21.2 — AWQ grid search over the scaling exponent alpha. Full code: `code/ch21/awq_search.py`.*
@@ -216,22 +270,111 @@ In a real model, AWQ searches one \\(\alpha\\) per group of layers that share an
 
 Both methods read calibration data, and both use it differently from the observers of Chapter 12, which record activation ranges. GPTQ uses the full second-moment matrix \\(X^\top X\\). AWQ uses only the per-channel means \\(\bar x_k\\). The usual set holds 128 sequences of a general text corpus: GPTQ's reference implementation draws 2048-token segments from C4, and AWQ's draws 512-token segments from the Pile validation set.
 
-The difference in statistics shows up as different sensitivity to the calibration domain. GPTQ fits the correlation structure of the calibration text, and a model calibrated on prose and evaluated on code or on another language can lose accuracy, an instance of the Calibration Drift pattern of Chapter 16. AWQ's per-channel means are a coarser statistic and transfer across domains more robustly. For either method, draw calibration text from the deployment distribution when it is known, and run the insufficiency checks of Chapter 12 by quantizing twice with disjoint calibration subsets and comparing the results.
+The difference in statistics shows up as different sensitivity to the calibration domain. GPTQ fits the correlation structure of the calibration text, and a model calibrated on prose and evaluated on code or on another language can lose accuracy, an instance of the Calibration Drift pattern of Chapter 16. The AWQ paper reports smaller perplexity changes than GPTQ for its tested domain shifts; that result depends on its models, quantization setup and evaluation metric. For either method, draw calibration text from the deployment distribution when it is known, and run the variance, range-exceedance and domain-shift checks of Chapter 12.
 
 ## Choosing Between GPTQ and AWQ
 
-AWQ is the default first choice for W4A16 at group size 128: it is fast, needs few statistics, generalizes across domains, and keeps a plain group-wise format. GPTQ with act-order reaches lower reconstruction error, which matters most at 3 bits, at small group sizes, and on smaller models where every layer is sensitive. GPTQ costs more offline time and is more sensitive to the calibration domain, and act-order with permuted groups needs kernel support for the group index. The two methods also compose: apply AWQ's scaling first, then run GPTQ's rounding on the scaled weights. Several toolkits package this combination as a recipe. Whichever method you choose, measure the result against RTN on the same evaluation set, because the gain varies by model and layer.
+The name AWQ dates to 2023, after GPTQ's 2022 preprint; AWQ appeared at MLSys
+2024, while GPTQ appeared at ICLR 2023. Neither chronology establishes a universal
+accuracy winner. Table 21.3 reports one controlled comparison on Llama 3.1
+instruction models: both methods use W4A16 group size 128, and the study used
+MSE-optimal clipping for GPTQ and absmax clipping for AWQ. It averages two
+academic leaderboards separately from three real-world tasks, so the two score
+columns measure different evaluation mixtures.
 
-## Beyond GPTQ and AWQ
+| Model | GPTQ academic | AWQ academic | GPTQ real-world | AWQ real-world |
+|---|---:|---:|---:|---:|
+| Llama 3.1 8B Instruct | 49.82 | 50.05 | 52.3 | 49.4 |
+| Llama 3.1 70B Instruct | 62.18 | 62.53 | 73.1 | 72.3 |
 
-Four further methods mark the main directions of later work.
+*Table 21.3 — Published W4A16 GPTQ and AWQ averages on Llama 3.1 instruction models.*
 
-- **SpQR** (sparse-quantized representation) isolates the small set of weights whose quantization error is largest, keeps them in FP16 as a sparse matrix, and quantizes the rest with very small groups (16 weights) whose scales and zero-points are themselves quantized to 3 bits. It targets near-lossless compression, within about 1% of the FP16 model's perplexity, at roughly 3–4 bits per weight on average.
-- **QuIP#** multiplies the weights and inputs by randomized Hadamard transforms before quantizing, which spreads outliers evenly across channels (the incoherence idea behind the rotation methods of Chapter 18), then quantizes groups of eight weights jointly to points of a codebook built from the E8 lattice, and fine-tunes the remaining parameters to recover accuracy. It makes 2-bit weights usable, at the cost of lookup-based dequantization.
-- **HQQ** (half-quadratic quantization) needs no calibration data. It keeps each group's scale fixed and optimizes the zero-point to minimize an outlier-tolerant \\(\ell_p\\) norm (\\(p < 1\\)) of the weight error, using a half-quadratic splitting whose sub-problems have closed-form solutions. It quantizes even the largest models in a few minutes and suits cases where calibration data is unavailable.
-- **OmniQuant** learns clipping thresholds for the weights and SmoothQuant-style equivalent transforms between layers by gradient descent, one transformer block at a time, against the block's full-precision output. It covers both weight-only and weight-activation settings, at a training-like offline cost.
+Table 21.3 shows AWQ ahead by 0.23 and 0.35 points on the academic averages,
+while GPTQ leads by 2.9 and 0.8 points on the real-world averages in this study.
+Kurtić et al. attribute the difference partly to GPTQ's MSE-optimal clipping and
+calibration data, and note that other studies found AWQ ahead on different
+benchmark mixes. These are averages from one Llama family, with one calibration
+and clipping setup; they do not establish a model-independent winner or a
+statistical significance claim. Choose using the target model, calibration
+distribution, runtime-supported format and the evaluation tasks that matter.
+GPTQ offers second-order compensation and act-order; AWQ's scaling search uses
+less calibration state. The transforms can be composed, but that recipe also
+requires evaluation on the target workload.
 
-The checkpoints these methods produce, and the runtimes that load them, are a separate concern from the algorithm. Appendix A separates algorithm, format and runtime and lists which runtime loads which format.
+## Vector, Lattice, and Trellis Quantization
+
+A scalar grid chooses each weight independently. Vector quantization (VQ)
+instead maps a short vector to one codeword, so a codebook can spend its
+representational capacity on correlated patterns. For an illustrative source
+of 32 correlated two-weight vectors, the 16-entry VQ codebook and the 4-level
+per-weight scalar grid both use 2 bits per weight. Listing 21.3 builds a small
+codebook by grouping the source vectors and reports mean squared errors of
+0.00601 for VQ and 0.08928 for scalar quantization. This synthetic example
+isolates the gain from modeling correlation; it does not predict model-level
+perplexity or runtime speed.
+
+```python
+def compare_scalar_and_vq():
+    t = np.linspace(-1.5, 1.5, 32)
+    offset = np.where(np.arange(32) % 2 == 0, -0.05, 0.05)
+    x = np.column_stack((t, t + offset))
+    levels = np.linspace(x.min(), x.max(), 4)
+    scalar = levels[np.abs(x[:, :, None] - levels).argmin(axis=2)]
+    groups = np.array_split(np.argsort(x[:, 0]), 16)
+    codebook = np.array([x[group].mean(axis=0) for group in groups])
+    index = np.square(x[:, None] - codebook).sum(axis=2).argmin(axis=1)
+    vector = codebook[index]
+    return np.mean((x - scalar) ** 2), np.mean((x - vector) ** 2)
+```
+
+*Listing 21.3 — Equal-rate scalar and vector quantization on a correlated toy source. Full code: `code/ch21/vq_vs_scalar.py`.*
+
+AQLM (Additive Quantization of Language Models) assigns each weight vector a
+small index into each of several learned codebooks, then adds the selected
+codewords to reconstruct the vector. Jointly tuning those codebooks across
+transformer blocks uses calibration inputs and can improve the 2–3-bit
+accuracy/size trade-off; multiple codebook lookups and their summation add
+format and kernel complexity.
+
+QuIP# first uses randomized Hadamard transforms to spread unusually large
+coordinates across the transformed weights. It then quantizes eight-coordinate
+vectors with E8-lattice codewords. The E8 lattice is an eight-dimensional
+regular arrangement whose dense sphere packing gives a compact, structured
+codebook; QuIP#'s E8P representation encodes a large set of codewords using a
+small lookup table plus sign and shift bits. Its blockwise second-order
+rounding and fine-tuning improve the fit, while the transform and code lookup
+require runtime support.
+
+QTIP uses trellis-coded vector quantization rather than a fixed low-dimensional
+codebook. A trellis decoder selects a sequence of state-dependent codewords,
+which lets it represent vectors with effective dimension above 100. Its
+bitshift trellis and computed codes target parallel decoding with modest
+lookup cost; quantization quality and decode speed depend on the selected
+trellis and kernel. PV-Tuning is a representation-agnostic fine-tuning method
+that improves 1–2-bit vector-quantized models without relying on the
+straight-through estimator.
+
+Ternary weights are another route below 2 bits: BitNet b1.58 trains weights
+from scratch for \\(\{-1,0,1\}\\), rather than compressing a pretrained model
+with a learned codebook; Chapter 14 covers its training and inference. ParetoQ
+unifies binary, ternary and 2–4-bit quantization-aware training. Its reported
+accuracy and speed trade-offs depend on the trained model and kernel, so they
+do not establish a universal ranking for post-training quantizers.
+
+SpQR stores a sparse set of high-error weights in higher precision and
+quantizes the remaining weights and metadata; its reported near-lossless
+results are specific to the tested models and bit budgets. HQQ uses
+half-quadratic splitting to optimize group zero-points without calibration:
+alternating closed-form subproblems make the method useful when representative
+inputs are unavailable. OmniQuant learns clipping thresholds and equivalent
+transforms block by block using calibration inputs. These methods trade
+quantization error against offline cost, metadata and runtime support, so their
+reported results need the same model-, dataset- and kernel-level qualification
+as GPTQ and AWQ.
+
+The checkpoints these methods produce, and the runtimes that load them, are a
+separate concern from the algorithm. Appendix A separates algorithm, format
+and runtime and lists which runtime loads which format.
 
 ## Summary
 
@@ -239,15 +382,29 @@ Round-to-nearest minimizes each weight's error and ignores the activations. The 
 
 GPTQ quantizes columns in sequence and uses the Optimal Brain Surgeon update, \\(-e/[H^{-1}]_{jj} \cdot H^{-1}_{:,j}\\), to push each rounding error onto the remaining columns; in the worked example that cut the output error by a factor of 4.9 even though the weights moved farther from their originals. Its Cholesky formulation, lazy batch updates, damping and act-order make it fast, stable and accurate at scale, and act-order requires a group index when groups follow the permuted order.
 
-AWQ scales salient input channels up by \\(\bar x^{\alpha}\\), with \\(\alpha\\) chosen by grid search, and folds the inverse scale into the preceding RMSNorm or linear layer. Scaling helps until the salient weight becomes its group's maximum; past that point it coarsens its neighbors. AWQ is the fast, robust default; GPTQ is the higher-fidelity option for 3-bit and small-group settings; SpQR, QuIP#, HQQ and OmniQuant extend the same ideas toward 2–3 bits or calibration-free use. Weights are now handled; the remaining large tensor in LLM serving is state that the model writes during inference. Chapter 22 quantizes the KV cache.
+AWQ scales salient input channels up by \\(\bar x^{\alpha}\\), with \\(\alpha\\)
+chosen by grid search, and folds the inverse scale into the preceding RMSNorm or
+linear layer. Scaling helps until the salient weight becomes its group's
+maximum; further scaling coarsens its neighbors. The published Llama 3.1
+comparison favors GPTQ on its three real-world tasks and AWQ narrowly on its
+academic averages; neither result establishes a universal winner. VQ methods
+such as AQLM, QuIP# and QTIP trade scalar-grid simplicity for correlated
+codebooks or trellis decoding. Chapter 22 applies quantization to the KV cache,
+the inference state that grows with context.
 
 ## Further Reading
 
-- Hassibi, B., Stork, D. G. (1993). *Second Order Derivatives for Network Pruning: Optimal Brain Surgeon*.
-- Frantar, E., Alistarh, D. (2022). *Optimal Brain Compression: A Framework for Accurate Post-Training Quantization and Pruning*. (Introduces OBQ.)
-- Frantar, E., Ashkboos, S., Hoefler, T., Alistarh, D. (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*.
-- Lin, J., Tang, J., Tang, H., Yang, S., Chen, W.-M., Wang, W.-C., Xiao, G., Dang, X., Gan, C., Han, S. (2024). *AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration*.
-- Dettmers, T., et al. (2023). *SpQR: A Sparse-Quantized Representation for Near-Lossless LLM Weight Compression*.
-- Tseng, A., Chee, J., Sun, Q., Kuleshov, V., De Sa, C. (2024). *QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks*.
-- Badri, H., Shaji, A. (2023). *Half-Quadratic Quantization of Large Machine Learning Models*. Technical report. (HQQ.)
-- Shao, W., et al. (2024). *OmniQuant: Omnidirectionally Calibrated Quantization for Large Language Models*.
+- Hassibi, B., Stork, D. G. (1993). *Second Order Derivatives for Network Pruning: Optimal Brain Surgeon*. NeurIPS.
+- Frantar, E., Singh, S. P., Alistarh, D. (2022). *Optimal Brain Compression: A Framework for Accurate Post-Training Quantization and Pruning*. NeurIPS.
+- Frantar, E., Ashkboos, S., Hoefler, T., Alistarh, D. (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*. ICLR.
+- Lin, J., Tang, J., Tang, H., Yang, S., Chen, W.-M., Wang, W.-C., Xiao, G., Dang, X., Gan, C., Han, S. (2024). *AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration*. MLSys.
+- Dettmers, T., et al. (2023). *SpQR: A Sparse-Quantized Representation for Near-Lossless LLM Weight Compression*. arXiv:2306.03078.
+- Tseng, A., Chee, J., Sun, Q., Kuleshov, V., De Sa, C. (2024). *QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks*. ICML.
+- Egiazarian, V., Panferov, A., Kuznedelev, D., Frantar, E., Babenko, A., Alistarh, D. (2024). *Extreme Compression of Large Language Models via Additive Quantization*. ICML.
+- Tseng, A., Sun, Q., Hou, D., De Sa, C. (2024). *QTIP: Quantization with Trellises and Incoherence Processing*. NeurIPS.
+- Malinovskii, V., Mazur, D., Ilin, I., Kuznedelev, D., Burlachenko, K., Yi, K., Alistarh, D., Richtarik, P. (2024). *PV-Tuning: Beyond Straight-Through Estimation for Extreme LLM Compression*. NeurIPS.
+- Liu, Z., et al. (2025). *ParetoQ: Improving Scaling Laws in Extremely Low-bit LLM Quantization*. NeurIPS.
+- Badri, H., Shaji, A. (2023). *Half-Quadratic Quantization of Large Machine Learning Models*. arXiv:2305.14314.
+- Shao, W., et al. (2024). *OmniQuant: Omnidirectionally Calibrated Quantization for Large Language Models*. ICLR.
+- Kurtić, E., Marques, A., Pandit, S., Kurtz, M., Alistarh, D. (2025). *“Give Me BF16 or Give Me Death”? Accuracy-Performance Trade-Offs in LLM Quantization*. ACL.
+- Zuo, Y., et al. (2025). *The Geometry of LLM Quantization: GPTQ as Babai's Nearest Plane Algorithm*. arXiv:2507.18553.
