@@ -1,9 +1,6 @@
-"""Chapter 11, Listing 11.1: the INT16 saturation of vpmaddubsw and the exact INT32
-accumulation of vpdpbusd (AVX-512 VNNI), emulated one lane at a time.
+"""Chapter 11, Listing 11.1: emulate x86 INT8 dot-product instructions.
 
-The demo reproduces the listing's four results, shows why PyTorch's 7-bit `reduce_range`
-activations avoid saturation, and runs the full pre-VNNI sequence (vpmaddubsw -> vpmaddwd
-with ones -> vpaddd) against vpdpbusd on random dot products.
+The demo checks saturation, 7-bit activations and random dot products.
 """
 import numpy as np
 
@@ -17,14 +14,18 @@ def vpmaddubsw(a_u8, b_s8):
 
 
 def vpdpbusd(acc_s32, a_u8, b_s8):
-    """Emulate one int32 lane of VNNI: acc + sum of four u8*s8 products, no saturation."""
+    """Emulate one VNNI INT32 lane: acc plus four u8*s8 products."""
     return acc_s32 + sum(int(a) * int(b) for a, b in zip(a_u8, b_s8))
 
 
 def dot_pre_vnni(a_u8, b_s8):
-    """vpmaddubsw on pairs, then vpmaddwd against ones (pairs of int16 -> int32), then vpaddd."""
-    pairs = [vpmaddubsw(a_u8[i:i + 2], b_s8[i:i + 2])[0] for i in range(0, len(a_u8), 2)]
-    return sum(pairs)          # the int16 -> int32 widening and the adds are exact
+    """Use vpmaddubsw pairs, then widen and sum them."""
+    pairs = [
+        vpmaddubsw(a_u8[i:i + 2], b_s8[i:i + 2])[0]
+        for i in range(0, len(a_u8), 2)
+    ]
+    # Widening INT16 pairs and their INT32 additions are exact.
+    return sum(pairs)
 
 
 def dot_vnni(a_u8, b_s8):
@@ -35,15 +36,26 @@ def dot_vnni(a_u8, b_s8):
 
 
 def saturation_rate(rng, a_max, trials=2000, K=64):
-    """Fraction of K-long u8 x s8 dot products that the pre-VNNI sequence gets wrong."""
+    """Fraction of K-long u8 x s8 dots that the pre-VNNI sequence gets wrong."""
     wrong = 0
     for _ in range(trials):
         a = rng.integers(0, a_max + 1, K)
         b = rng.integers(-128, 128, K)
         exact = int(np.dot(a.astype(np.int64), b))
-        assert dot_vnni(a, b) == exact                    # VNNI is exact in INT32
+        assert dot_vnni(a, b) == exact  # exact while the sum fits INT32
         wrong += dot_pre_vnni(a, b) != exact
     return wrong / trials
+
+
+def error_magnitudes(rng, trials=2000, K=64):
+    """Return absolute pre-VNNI errors for full-range random u8 x s8 dots."""
+    errors = []
+    for _ in range(trials):
+        a = rng.integers(0, 256, K)
+        b = rng.integers(-128, 128, K)
+        exact = int(np.dot(a.astype(np.int64), b))
+        errors.append(abs(dot_pre_vnni(a, b) - exact))
+    return np.asarray(errors)
 
 
 if __name__ == "__main__":
@@ -58,7 +70,7 @@ if __name__ == "__main__":
     assert r1 == (32767, 64770) and r2 == (32258, 32258)
     assert r3 == (-32768, -65280) and r4 == 129540
 
-    # 7-bit activations [0, 127]: the worst pair sums are 32,258 and -32,512; both fit.
+    # 7-bit activations [0, 127]: both worst pair sums fit INT16.
     worst_pos = 2 * 127 * 127
     worst_neg = 2 * 127 * -128
     assert worst_pos == 32258 and worst_neg == -32512
@@ -67,7 +79,18 @@ if __name__ == "__main__":
     rng = np.random.default_rng(0)
     rate8 = saturation_rate(rng, a_max=255)
     rate7 = saturation_rate(rng, a_max=127)
-    print(f"K = 64 random dot products wrong after vpmaddubsw: "
-          f"8-bit activations {100 * rate8:.1f}%, 7-bit activations {100 * rate7:.1f}%")
+    print(
+        f"K = 64 random dots wrong after vpmaddubsw: "
+        f"8-bit {100 * rate8:.1f}%, 7-bit {100 * rate7:.1f}%"
+    )
     assert rate8 > 0 and rate7 == 0
+
+    errors = error_magnitudes(np.random.default_rng(0))
+    nonzero = errors[errors != 0]
+    print(
+        f"absolute error median: {np.median(errors):.0f} over all, "
+        f"{np.median(nonzero):.0f} over wrong dots"
+    )
+    assert np.count_nonzero(errors) == 1355
+    assert np.median(errors) == 2488 and np.median(nonzero) == 5335
     print("all checks passed")

@@ -1,16 +1,16 @@
 """Chapter 10, Listing 10.3: a QDQ fusion pass.
 
-`fuse_qdq_gemm` finds DQ(x), DQ(w), DQ(b) -> Gemm -> [Relu] -> Q and rewrites each match into
-one integer operator whose epilogue does the requantization (Listing 10.2). `QLinearGemm` is an
-illustrative operator name. Nodes are plain dicts, so the pass runs without onnx installed.
-The demo applies it to the QDQ graph of Figure 8.1 (Listing 8.2) and to variants that must
-stay unfused because a side condition fails.
+`fuse_qdq_gemm` rewrites DQ(x,w,b) -> Gemm -> [Relu] -> Q into one integer
+operator. `QLinearGemm` is illustrative; the demo uses plain dicts and needs
+no onnx package.
 """
 
 
 def fuse_qdq_gemm(nodes):
-    """Rewrite DQ(x), DQ(w), DQ(b) -> Gemm -> [Relu] -> Q into one QLinearGemm node.
-    nodes: topologically ordered dicts {op, inputs, outputs, attrs}."""
+    """Rewrite DQ(x,w,b) -> Gemm -> [Relu] -> Q into QLinearGemm.
+
+    Nodes are topologically ordered dicts with op, inputs, outputs and attrs.
+    """
     prod = {o: n for n in nodes for o in n["outputs"]}
     users = {}
     for n in nodes:
@@ -26,10 +26,14 @@ def fuse_qdq_gemm(nodes):
         relu = relu if relu and relu["op"] == "Relu" else None
         q = sole_user((relu or g)["outputs"][0])
         if q is None or q["op"] != "QuantizeLinear":
-            continue                                   # no Q consumer: stays float
-        replace[id(q)] = {"op": "QLinearGemm", "outputs": q["outputs"],
-                          "inputs": [t for d in dqs for t in d["inputs"]] + q["inputs"][1:],
-                          "attrs": {"activation": "Relu" if relu else None}}
+            continue  # no Q consumer: stays float
+        replace[id(q)] = {
+            "op": "QLinearGemm",
+            "outputs": q["outputs"],
+            "inputs": [t for d in dqs for t in d["inputs"]]
+                      + q["inputs"][1:],
+            "attrs": {"activation": "Relu" if relu else None},
+        }
         dead |= {id(g)} | ({id(relu)} if relu else set())
         dead |= {id(d) for d in dqs if sole_user(d["outputs"][0]) is g}
     return [replace.get(id(n), n) for n in nodes if id(n) not in dead]
@@ -40,7 +44,7 @@ def node(op, inputs, outputs, **attrs):
 
 
 def figure_8_1(with_relu=True):
-    """Linear1 -> ReLU of the running block in QDQ form, as built by Listing 8.2."""
+    """Running-block Linear1 -> ReLU in QDQ form (Listing 8.2)."""
     gemm_out = "y" if with_relu else "h"
     nodes = [
         node("DequantizeLinear", ["x_q", "x_scale", "x_zp"], ["x_dq"]),
@@ -65,23 +69,26 @@ if __name__ == "__main__":
     print("inputs:", fused[0]["inputs"])
     assert ops(fused) == ["QLinearGemm"]
     assert fused[0]["attrs"]["activation"] == "Relu"
-    assert fused[0]["inputs"] == ["x_q", "x_scale", "x_zp", "w_q", "w_scale", "w_zp",
-                                  "b_q", "b_scale", "h_scale", "h_zp"]
+    assert fused[0]["inputs"] == [
+        "x_q", "x_scale", "x_zp", "w_q", "w_scale", "w_zp",
+        "b_q", "b_scale", "h_scale", "h_zp",
+    ]
     assert fused[0]["outputs"] == ["h_q"]
 
-    # Without the ReLU the pattern still matches, with no activation in the epilogue.
+    # Without ReLU, the pattern still matches with no fused activation.
     fused = fuse_qdq_gemm(figure_8_1(with_relu=False))
-    assert ops(fused) == ["QLinearGemm"] and fused[0]["attrs"]["activation"] is None
+    assert ops(fused) == ["QLinearGemm"]
+    assert fused[0]["attrs"]["activation"] is None
 
-    # Side condition: the pre-ReLU tensor has a second consumer, so it must stay materialised.
+    # A second consumer means the pre-ReLU tensor stays materialized.
     graph = figure_8_1() + [node("Identity", ["y"], ["y_copy"])]
     assert ops(fuse_qdq_gemm(graph)) == ops(graph)
 
-    # No QuantizeLinear consumer: the Gemm output stays float and nothing is rewritten.
+    # Without a QuantizeLinear consumer, the Gemm output stays float.
     graph = figure_8_1()[:-1]
     assert ops(fuse_qdq_gemm(graph)) == ops(graph)
 
-    # A float (non-DQ) weight input: not a quantized GEMM, so nothing is rewritten.
+    # A float weight input does not match the quantized GEMM pattern.
     graph = figure_8_1()
     graph[3] = node("Gemm", ["x_dq", "w_float", "b_dq"], ["y"], transB=1)
     assert ops(fuse_qdq_gemm(graph)) == ops(graph)
