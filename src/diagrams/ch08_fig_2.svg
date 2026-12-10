@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="235" viewBox="0 0 600 235" role="img" aria-labelledby="title description">
+  <title id="title">Figure 8.2: Four MLIR quantized tensor type examples showing storage, expressed, scale, zero-point, and axis information.</title>
+  <desc id="description">Four MLIR quantized tensor type examples showing storage, expressed, scale, zero-point, and axis information.</desc>
+  <rect width="600" height="235" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">// u8 storage, f32 expressed values, scale 0.029, zero-point 79</text>
+    <text x="20" y="44.5" xml:space="preserve">tensor&lt;?x512x!quant.uniform&lt;u8:f32, 0.029:79&gt;&gt;</text>
+    <text x="20" y="81.5" xml:space="preserve">// i8 storage in [-127, 127], per-axis on dimension 0, zero-points = 0</text>
+    <text x="20" y="100.0" xml:space="preserve">tensor&lt;2x3x!quant.uniform&lt;i8&lt;-127:127&gt;:f32:0, {0.0082, 0.0046}&gt;&gt;</text>
+    <text x="20" y="137.0" xml:space="preserve">// u8 storage, scale 0.0891, omitted zero-point = 0</text>
+    <text x="20" y="155.5" xml:space="preserve">tensor&lt;?x256x!quant.uniform&lt;u8:f32, 0.0891&gt;&gt;</text>
+    <text x="20" y="192.5" xml:space="preserve">// After scast, i8 is a signless eight-bit storage type</text>
+    <text x="20" y="211.0" xml:space="preserve">tensor&lt;?x256xi8&gt;</text>
+  </g>
+</svg>

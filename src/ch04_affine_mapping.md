@@ -70,14 +70,7 @@ Z = \mathrm{round}\left(0 - \frac{-2.3}{0.0290196}\right) = \mathrm{round}(79.25
 
 Figure 4.1 shows the resulting mapping: code 79 stands for zero, 79 codes below it cover the negative part of the range and 176 codes above it cover the positive part.
 
-```text
- real r:      -2.2925            0.0                                 5.1075
-                 |                |                                    |
- code q:        [0] ----------> [79] -------------------------------> [255]
-                 |<- 79 steps ->|<------------- 176 steps ------------>|
-               q_min             Z                                   q_max
-```
-
+<img src="diagrams/ch04_fig_1.svg" alt="Affine mapping of real values to UINT8 codes, with zero at code 79." style="width:100%; height:auto; display:block;" />
 *Figure 4.1 — The affine mapping for the running example, \\(S \approx 0.0290196\\) and \\(Z = 79\\). The reconstructed endpoints differ slightly from the requested range \\([-2.3, 5.1]\\).*
 
 Quantizing and dequantizing a few values shows each part of the formula at work.
@@ -315,7 +308,7 @@ for op, tensor, scale, zero, dtype, axis in rows:
 *Listing 4.2 — Read scales, zero-points, dtypes and axes from an ONNX Q/DQ
 model. Full code: `code/ch04/read_qparams.py`.*
 
-For the included example, the activation node reports
+Listing 4.2 reports the activation node's parameters:
 `S=0.0290196`, `Z=79`, UINT8, per-tensor; the weight node reports four
 INT8 scales, zero-points of 0, and axis 0. The activation grid reconstructs
 the interval \\([-2.2925, 5.1075]\\). The node's tensor name and axis identify
@@ -328,6 +321,10 @@ each input's observed range, at the cost of a reduction per tensor (Chapter
 15). Weight parameters stay fixed because deployed weights do not change.
 Either way, a quantized tensor carries codes and the contract for reading
 them.
+
+PyTorch's eager `torch.ao.quantization.quantize_dynamic` API is marked for
+migration to torchao's `quantize_` API; Chapter 15 describes the legacy
+workflow and migration target.
 
 ## Summary
 

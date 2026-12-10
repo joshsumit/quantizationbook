@@ -27,24 +27,7 @@ S = \frac{\max_{i \in \text{granule}} \lvert r_i \rvert}{q_{\max}},
 
 with \\(q_{\max} = 127\\) for INT8 and 7 for INT4 under the restricted ranges of Chapter 4. Absmax is the symmetric parameter computation of Chapter 4 applied to each granule separately. It needs one reduction per granule and no zero-point, which makes it cheap enough to compute at run time. Figure 5.1 shows the granules of the standard schemes.
 
-```text
- weights W [out, in]                       activations X [tokens, in]
-
- per-tensor       per-channel (axis 0)     per-tensor        per-token (axis 0)
- +-----------+    +-----------+  S_0       +-----------+     +-----------+  S_0
- |           |    |-----------|  S_1       |           |     |-----------|  S_1
- |     S     |    |-----------|  S_2       |     S     |     |-----------|  S_2
- |           |    |-----------|  ...       |           |     |-----------|  ...
- +-----------+    +-----------+            +-----------+     +-----------+
-
- per-group, g columns per group            per-block, b x b tiles
- +---+---+---+---+                          +------+------+
- |S00|S01|S02|S03|  each row split along    | S_00 | S_01 |
- |S10|S11|S12|S13|  "in" into groups of g   +------+------+
- |S20|S21|S22|S23|                          | S_10 | S_11 |
- +---+---+---+---+                          +------+------+
-```
-
+<img src="diagrams/ch05_fig_1.svg" alt="Per-tensor, per-channel, per-token, per-group, and per-block scale granularities for weights and activations." style="width:100%; height:auto; display:block;" />
 *Figure 5.1 — Standard granularities. Per-channel weight scales vary along the output dimension; per-token activation scales vary along the token dimension; per-group and per-block scales also vary along the input (reduction) dimension.*
 
 ## The Cost of One Scale per Tensor
@@ -245,6 +228,7 @@ The run-time cost follows the same ordering. Per-tensor and per-channel scales a
 
 Granularity is chosen per tensor type, within the options implemented by its
 target kernels and hardware.
+Table 5.2 summarizes typical choices by tensor and workload.
 
 | Tensor | Typical granularity | Example use |
 |---|---|---|

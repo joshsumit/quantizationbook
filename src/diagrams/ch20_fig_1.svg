@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="775" height="161" viewBox="0 0 775 161" role="img" aria-labelledby="title description">
+  <title id="title">Figure 20.1: Fused W4A16 weight data flow from HBM through on-chip dequantization to tensor cores.</title>
+  <desc id="description">Fused W4A16 weight data flow from HBM through on-chip dequantization to tensor cores.</desc>
+  <rect width="775" height="161" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> HBM                        registers / shared memory            tensor cores</text>
+    <text x="20" y="44.5" xml:space="preserve">+-------------------+       +-----------------------------+      +----------------+</text>
+    <text x="20" y="63.0" xml:space="preserve">| packed INT4 W     | ----&gt; | unpack nibbles              |      |                |</text>
+    <text x="20" y="81.5" xml:space="preserve">| (0.5 byte/weight) |       | q -&gt; FP16, multiply by S_g  | ---&gt; | FP16 x FP16    |</text>
+    <text x="20" y="100.0" xml:space="preserve">| FP16 scales S_g   | ----&gt; | (zero-point if asymmetric)  |      | FP32 accumulate| --&gt; FP16 Y</text>
+    <text x="20" y="118.5" xml:space="preserve">+-------------------+       +-----------------------------+      +----------------+</text>
+    <text x="20" y="137.0" xml:space="preserve"> FP16 activations X  ------------------------------------------------&gt;</text>
+  </g>
+</svg>

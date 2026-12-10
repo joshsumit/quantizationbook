@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="642" height="272" viewBox="0 0 642 272" role="img" aria-labelledby="title description">
+  <title id="title">Figure 18.1: Activation and weight value ranges before and after SmoothQuant scaling.</title>
+  <desc id="description">Activation and weight value ranges before and after SmoothQuant scaling.</desc>
+  <rect width="642" height="272" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> before smoothing                         after smoothing (alpha = 0.5)</text>
+    <text x="20" y="63.0" xml:space="preserve"> X  (input channels -&gt;)                   X~ = X / s</text>
+    <text x="20" y="81.5" xml:space="preserve">   ordinary channels   |x| &lt;= 2.0           ordinary channels   |x| &lt;= 0.49</text>
+    <text x="20" y="100.0" xml:space="preserve">   outlier channel     |x| &lt;= 62            outlier channel     |x| &lt;= 4.31</text>
+    <text x="20" y="118.5" xml:space="preserve">   per-token INT8: ordinary values          per-token INT8: ordinary values</text>
+    <text x="20" y="137.0" xml:space="preserve">   reach code 4 of 127                      reach code 14 of 127</text>
+    <text x="20" y="174.0" xml:space="preserve"> W  (columns = input channels)            W~ = W * s  (column j times s_j)</text>
+    <text x="20" y="192.5" xml:space="preserve">   ordinary columns    |w| &lt;= 0.12          ordinary columns    |w| &lt;= 0.49</text>
+    <text x="20" y="211.0" xml:space="preserve">   outlier column      |w| &lt;= 0.30          outlier column      |w| &lt;= 4.31</text>
+    <text x="20" y="229.5" xml:space="preserve">   per-row INT8 scale set by the            per-row INT8 scale now set by the</text>
+    <text x="20" y="248.0" xml:space="preserve">   largest entry of each row                outlier column in many rows</text>
+  </g>
+</svg>

@@ -28,26 +28,7 @@ Chapter 4, and it shapes the arithmetic in this chapter.
 Figure 7.1 traces the two layers from the UINT8 input through their INT32
 accumulators to the output domain.
 
-```text
- x   UINT8 [T, 512]    S = 0.0290196, Z = 79
- |
- v
- Linear1   W1: INT8 [256, 512], one scale per row, Z = 0
- |         INT32 accumulator [T, 256]
- v
- convert to 8 bits (Chapter 9), ReLU
- |
- h   UINT8 [T, 256]    S = 0.0891, Z = 0
- |
- v
- Linear2   W2: INT8 [64, 256], one scale per row, Z = 0
- |         INT32 accumulator [T, 64]
- v
- convert to 8 bits (Chapter 9)
- |
- y   INT8 [T, 64]      S = 0.05, Z = -4
-```
-
+<img src="diagrams/ch07_fig_1.svg" alt="Two-layer quantized network showing UINT8 inputs, INT8 weights, INT32 accumulators, and output domains." style="width:100%; height:auto; display:block;" />
 *Figure 7.1 — The Part II running example. Each linear layer reads 8-bit codes and produces an INT32 accumulator; Chapter 9 explains how each accumulator returns to 8 bits.*
 
 ## Multiply-Accumulate, Dot Products, GEMM and GEMV
@@ -378,7 +359,7 @@ and the kernel computes
 A_n = b^{\prime}\_n + \sum_{k} q_{x,k} q_{w,n,k} - Z_{w,n} \sum_{k} q_{x,k} .
 \\]
 
-With symmetric weights the last term is zero, and the kernel is exactly Listing 7.1: initialise the accumulator with \\(b^{\prime}\_n\\) and run the raw integer dot product. The zero-point handling has moved entirely into a constant that the compiler computes when it prepares the weights. Runtimes perform this fold when they reorder weights into the layout the hardware expects (Chapter 11), and the compiler must check that \\(b^{\prime}\_n\\) still fits in INT32, which it does by a wide margin for 8-bit operands.
+With symmetric weights the last term is zero, and the kernel is exactly Listing 7.1: initialize the accumulator with \\(b^{\prime}\_n\\) and run the raw integer dot product. The zero-point handling has moved entirely into a constant that the compiler computes when it prepares the weights. Runtimes perform this fold when they reorder weights into the layout the hardware expects (Chapter 11), and the compiler must check that \\(b^{\prime}\_n\\) still fits in INT32, which it does by a wide margin for 8-bit operands.
 
 The worked example below traces one output channel of Linear1 through the folded path. It uses four inputs so every number is visible; a real channel has 512. The input values are \\(x = [1.20, -0.75, 3.10, 0.40]\\), the weight row is \\(w = [0.52, -1.0372, 0.25, 0.81]\\), and the bias is \\(b = 0.35\\).
 

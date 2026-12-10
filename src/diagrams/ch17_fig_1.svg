@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="634" height="661" viewBox="0 0 634 661" role="img" aria-labelledby="title description">
+  <title id="title">Figure 17.1: Llama-style decoder layer with attention, MLP, residual stream, and output path.</title>
+  <desc id="description">Llama-style decoder layer with attention, MLP, residual stream, and output path.</desc>
+  <rect width="634" height="661" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> residual stream h  [T, 4096]</text>
+    <text x="20" y="44.5" xml:space="preserve">   |</text>
+    <text x="20" y="63.0" xml:space="preserve">   +---------------------------+</text>
+    <text x="20" y="81.5" xml:space="preserve">   |                           |</text>
+    <text x="20" y="100.0" xml:space="preserve">   |                   RMSNorm (gamma_1)</text>
+    <text x="20" y="118.5" xml:space="preserve">   |                           |  X  [T, 4096]</text>
+    <text x="20" y="137.0" xml:space="preserve">   |             +-------------+-------------+</text>
+    <text x="20" y="155.5" xml:space="preserve">   |          q_proj        k_proj        v_proj</text>
+    <text x="20" y="174.0" xml:space="preserve">   |         [4096,4096]   [1024,4096]   [1024,4096]</text>
+    <text x="20" y="192.5" xml:space="preserve">   |             |             |             |</text>
+    <text x="20" y="211.0" xml:space="preserve">   |          Q [T,32x128]  K [T,8x128]   V [T,8x128]</text>
+    <text x="20" y="229.5" xml:space="preserve">   |             +---- A = Q K^T / sqrt(d) (per head)</text>
+    <text x="20" y="248.0" xml:space="preserve">   |                    P = softmax(A)</text>
+    <text x="20" y="266.5" xml:space="preserve">   |                    O = P V  -------------+</text>
+    <text x="20" y="285.0" xml:space="preserve">   |                                          |</text>
+    <text x="20" y="303.5" xml:space="preserve">   |                                    o_proj [4096,4096]</text>
+    <text x="20" y="322.0" xml:space="preserve">   +&lt;------------------- add -----------------+</text>
+    <text x="20" y="340.5" xml:space="preserve">   |</text>
+    <text x="20" y="359.0" xml:space="preserve">   +---------------------------+</text>
+    <text x="20" y="377.5" xml:space="preserve">   |                   RMSNorm (gamma_2)</text>
+    <text x="20" y="396.0" xml:space="preserve">   |                           |  X  [T, 4096]</text>
+    <text x="20" y="414.5" xml:space="preserve">   |                 +---------+---------+</text>
+    <text x="20" y="433.0" xml:space="preserve">   |             gate_proj            up_proj</text>
+    <text x="20" y="451.5" xml:space="preserve">   |           [14336,4096]        [14336,4096]</text>
+    <text x="20" y="470.0" xml:space="preserve">   |                 |                   |</text>
+    <text x="20" y="488.5" xml:space="preserve">   |              SiLU(.)  --- (*) ------+   elementwise product</text>
+    <text x="20" y="507.0" xml:space="preserve">   |                           |  [T, 14336]</text>
+    <text x="20" y="525.5" xml:space="preserve">   |                      down_proj [4096,14336]</text>
+    <text x="20" y="544.0" xml:space="preserve">   +&lt;------------------- add --+</text>
+    <text x="20" y="562.5" xml:space="preserve">   |</text>
+    <text x="20" y="581.0" xml:space="preserve"> residual stream to next layer</text>
+    <text x="20" y="599.5" xml:space="preserve">   |  (repeat 32 layers)</text>
+    <text x="20" y="618.0" xml:space="preserve"> final RMSNorm -&gt; LM head [128256,4096] -&gt; logits [128256]</text>
+    <text x="20" y="636.5" xml:space="preserve">                                      -&gt; softmax -&gt; next-token probabilities</text>
+  </g>
+</svg>

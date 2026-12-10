@@ -334,13 +334,13 @@ def hawq_v2_sensitivity(trace, w, w_quant):
 
 *Listing 15.4 — Hutchinson Hessian-trace estimate and HAWQ-V2 layer sensitivity. Full code: `code/ch15/hawq_trace.py`.*
 
-The Hessian approach needs labelled data and backpropagation, but it scores every layer and every candidate bit width from one set of trace estimates, which makes it the practical choice when the search space is large: three candidate bit widths over 50 layers give \\(3^{50}\\) assignments, far beyond measurement. Hardware-aware searches such as HAQ (Wang et al., 2019) go further and feed latency and energy measured on a hardware simulator of the target back into the search loop.
+The Hessian approach needs labeled data and backpropagation, but it scores every layer and every candidate bit width from one set of trace estimates, which makes it the practical choice when the search space is large: three candidate bit widths over 50 layers give \\(3^{50}\\) assignments, far beyond measurement. Hardware-aware searches such as HAQ (Wang et al., 2019) go further and feed latency and energy measured on a hardware simulator of the target back into the search loop.
 
 ### Assigning Precisions
 
 A precision assignment costs model size, and the cost depends on the baseline it is compared with. For the 12-layer example with equal-sized layers, three FP16 layers and nine INT8 layers occupy \\(3 \times 2 + 9 \times 1 = 15\\) units against 12 for all-INT8, 24 for all-FP16 and 48 for all-FP32. The mixed model is 1.25 times the size of the fully quantized one, 1.6 times smaller than an FP16 baseline and 3.2 times smaller than an FP32 baseline.
 
-Each change of precision between adjacent layers is a boundary with its own cost, which Chapter 11 analysed: a conversion kernel or epilogue, extra memory traffic in the wider format, and lost fusion across the boundary. Keeping layers 1, 6 and 12 in FP16 creates four transitions: after layer 1, before and after layer 6, and before layer 12. Group high-precision layers where possible, so that one pair of conversions covers several of them, and prefer layers at the ends of the network, where one of the two conversions is the model's own input or output conversion. Check the assignment against the target's capability envelope as well. A layer kept in FP16 on an accelerator that runs only INT8 executes on a different device, and that transfer costs far more than the conversion itself.
+Each change of precision between adjacent layers is a boundary with its own cost, which Chapter 11 analyzed: a conversion kernel or epilogue, extra memory traffic in the wider format, and lost fusion across the boundary. Keeping layers 1, 6 and 12 in FP16 creates four transitions: after layer 1, before and after layer 6, and before layer 12. Group high-precision layers where possible, so that one pair of conversions covers several of them, and prefer layers at the ends of the network, where one of the two conversions is the model's own input or output conversion. Check the assignment against the target's capability envelope as well. A layer kept in FP16 on an accelerator that runs only INT8 executes on a different device, and that transfer costs far more than the conversion itself.
 
 ## Choosing Among the Remedies
 
@@ -348,7 +348,7 @@ The four ways of producing a quantized model in Part III differ in what they fix
 
 | Method | Fixes | Cost | Deployed form |
 |---|---|---|---|
-| PTQ (Chapters 12–13) | Models whose distributions fit the grid; repairable weight ranges | Minutes to hours of calibration, unlabelled data | Static |
+| PTQ (Chapters 12–13) | Models whose distributions fit the grid; repairable weight ranges | Minutes to hours of calibration, unlabeled data | Static |
 | Dynamic quantization | Activation ranges that vary across inputs or tokens | Runtime reduction per layer, float outputs between layers | Dynamic activations, static weights |
 | Mixed precision | Loss concentrated in a few layers | Sensitivity analysis, larger model, precision boundaries | Static or dynamic, per-layer precision |
 | QAT (Chapter 14) | Loss spread across many layers; low bit widths | Training pipeline, task data or teacher outputs, compute | Static |

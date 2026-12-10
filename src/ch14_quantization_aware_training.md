@@ -24,18 +24,7 @@ an error of 0.00366. The forward pass, the loss and every gradient downstream se
 
 QAT places fake-quant nodes exactly where the deployed integer graph has quantization: on every weight tensor, with the per-channel scales the deployment will use, and at every activation boundary that survives fusion. Figure 14.1 shows the Part II block prepared for QAT.
 
-```text
- x --[FQ]--> Linear1 + ReLU --[FQ]--> Linear2 --[FQ]--> y
-                  ^                       ^
-                [FQ]                    [FQ]
-                  |                       |
-            W1 (float latent,       W2 (float latent,
-            per-channel S)          per-channel S)
-
- forward:  FQ(r) = S * (clamp(round(r/S) + Z, qmin, qmax) - Z)
- backward: straight-through estimator (next section)
-```
-
+<img src="diagrams/ch14_fig_1.svg" alt="QAT graph with fake-quant nodes on activations and trainable weights." style="width:100%; height:auto; display:block;" />
 *Figure 14.1 — The Linear1→ReLU→Linear2 block with fake-quant (FQ) nodes for QAT. The float "latent" weights are the trainable parameters; the fake-quantized weights are what the forward pass uses and what deploys.*
 
 The float weights that the optimizer updates are called **latent weights**.
@@ -272,6 +261,10 @@ history.append(tuple(int(c) for c in code))
 ```
 
 *Listing 14.3 — Tracking latent nearest-code transitions separately from forward codes. Full code: `code/ch14/qat_toy.py`.*
+
+Listing 14.3 records the latent candidate and deployed code separately, so
+the transition history distinguishes oscillation from the quantized forward
+weights.
 
 ## Batch Normalization During QAT
 

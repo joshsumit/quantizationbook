@@ -14,7 +14,7 @@ The layer, however, is judged by its output. With the matrix convention of Appen
 \lVert X\Delta \rVert^2 = \Delta^\top \left(X^\top X\right) \Delta .
 \\]
 
-The matrix \\(X^\top X\\) has shape [in, in]. Its diagonal entry \\(k\\) is the total energy \\(\sum_t x_{tk}^2\\) of input channel \\(k\\) over the calibration tokens: an error on a weight in a loud channel costs more than the same error in a quiet one. Its off-diagonal entries measure how strongly two channels move together. When channels \\(j\\) and \\(k\\) are positively correlated, an error \\(+\epsilon\\) on \\(w_j\\) can be partly cancelled by an error \\(-\epsilon\\) on \\(w_k\\). RTN uses neither fact. Output-aware methods use one or both.
+The matrix \\(X^\top X\\) has shape [in, in]. Its diagonal entry \\(k\\) is the total energy \\(\sum_t x_{tk}^2\\) of input channel \\(k\\) over the calibration tokens: an error on a weight in a loud channel costs more than the same error in a quiet one. Its off-diagonal entries measure how strongly two channels move together. When channels \\(j\\) and \\(k\\) are positively correlated, an error \\(+\epsilon\\) on \\(w_j\\) can be partly canceled by an error \\(-\epsilon\\) on \\(w_k\\). RTN uses neither fact. Output-aware methods use one or both.
 
 ## The Layer-Wise Reconstruction Objective
 
@@ -130,11 +130,7 @@ GPTQ rounded 0.56 down to 0.5, the farther code, and its weights sit farther fro
 
 Updating all remaining columns after every single column makes GPTQ memory-bound: each step touches the whole trailing matrix for a rank-one change. GPTQ therefore processes columns in blocks of \\(B = 128\\). Within a block it applies the updates only to the block's own columns and accumulates the block's errors. When the block finishes, one matrix multiply applies the accumulated update to all columns to the right. The arithmetic is identical; the trailing update becomes a GEMM that runs at tensor-core speed.
 
-```text
- columns of W -> [ done | block b (sweep columns) | remaining ... ]
-                         ^ per-column updates     ^ one GEMM update
-```
-
+<img src="diagrams/ch21_fig_1.svg" alt="GPTQ block-wise column sweep with local updates and a batched trailing-matrix update." style="width:100%; height:auto; display:block;" />
 *Figure 21.1 — GPTQ lazy batch updates. Rank-one updates stay inside the current 128-column block; the trailing columns receive one batched update when the block completes.*
 
 Figure 21.1 shows how the block sweep turns many trailing rank-one updates into

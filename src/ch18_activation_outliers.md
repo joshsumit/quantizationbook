@@ -24,22 +24,7 @@ Y = XW^\top = \big(X\,\mathrm{diag}(s)^{-1}\big)\big(W\,\mathrm{diag}(s)\big)^\t
 
 Right-multiplying \\(X\\) by \\(\mathrm{diag}(s)^{-1}\\) divides column \\(j\\) of \\(X\\), which is input channel \\(j\\), by \\(s_j\\). Right-multiplying \\(W\\) by \\(\mathrm{diag}(s)\\) multiplies column \\(j\\) of \\(W\\), the weights that read input channel \\(j\\), by \\(s_j\\). With the Appendix C convention (\\(W\\) shaped [out, in]) the smoothing factors act on **columns** of \\(W\\). In exact arithmetic \\(\tilde X \tilde W^\top = XW^\top\\); the transformation changes only how hard each tensor is to quantize. Figure 18.1 shows the range change for the running example.
 
-```text
- before smoothing                         after smoothing (alpha = 0.5)
-
- X  (input channels ->)                   X~ = X / s
-   ordinary channels   |x| <= 2.0           ordinary channels   |x| <= 0.49
-   outlier channel     |x| <= 62            outlier channel     |x| <= 4.31
-   per-token INT8: ordinary values          per-token INT8: ordinary values
-   reach code 4 of 127                      reach code 14 of 127
-
- W  (columns = input channels)            W~ = W * s  (column j times s_j)
-   ordinary columns    |w| <= 0.12          ordinary columns    |w| <= 0.49
-   outlier column      |w| <= 0.30          outlier column      |w| <= 4.31
-   per-row INT8 scale set by the            per-row INT8 scale now set by the
-   largest entry of each row                outlier column in many rows
-```
-
+<img src="diagrams/ch18_fig_1.svg" alt="Activation and weight value ranges before and after SmoothQuant scaling." style="width:100%; height:auto; display:block;" />
 *Figure 18.1 — Range migration in the running example; the \\(\alpha=0.5\\) factors are defined in the next section.*
 
 ## Choosing the Smoothing Factors
@@ -58,7 +43,7 @@ The **migration strength** \\(\alpha\\) controls how much range moves. Writing \
 
 These two expressions explain the method. After smoothing, both maxima depend only on the product \\(x_j w_j\\). At \\(\alpha = 0.5\\) the activation channel and the weight column end with the same maximum, \\(\sqrt{x_j w_j}\\). At \\(\alpha = 1\\) every activation channel has maximum 1 and the weights carry all the variation; at \\(\alpha = 0\\) every weight column has maximum 1 and the activations carry it.
 
-Two consequences follow. First, smoothing helps only through the **relative** factors across channels. Multiplying every \\(s_j\\) by the same constant rescales \\(X\\) and \\(W\\) as wholes, and per-token and per-row absmax scales absorb that change exactly. Second, a single channel analysed in isolation can mislead. For a channel with \\(x_j = 50\\) and \\(w_j = 0.1\\) at \\(\alpha = 0.7\\), \\(s_j = 50^{0.7}/0.1^{0.3} = 15.46/0.501 = 30.9\\): the activation maximum falls to \\((5)^{0.3} = 1.62\\) and the weight column rises to \\(5^{0.7} = 3.09\\). Whether that is good depends on the maxima of the other channels and of the rows that the column joins. A channel with \\(x_j w_j = 1\\) ends with both maxima equal to 1 for every \\(\alpha\\), so its own numbers cannot be used to choose \\(\alpha\\) at all.
+Two consequences follow. First, smoothing helps only through the **relative** factors across channels. Multiplying every \\(s_j\\) by the same constant rescales \\(X\\) and \\(W\\) as wholes, and per-token and per-row absmax scales absorb that change exactly. Second, a single channel analyzed in isolation can mislead. For a channel with \\(x_j = 50\\) and \\(w_j = 0.1\\) at \\(\alpha = 0.7\\), \\(s_j = 50^{0.7}/0.1^{0.3} = 15.46/0.501 = 30.9\\): the activation maximum falls to \\((5)^{0.3} = 1.62\\) and the weight column rises to \\(5^{0.7} = 3.09\\). Whether that is good depends on the maxima of the other channels and of the rows that the column joins. A channel with \\(x_j w_j = 1\\) ends with both maxima equal to 1 for every \\(\alpha\\), so its own numbers cannot be used to choose \\(\alpha\\) at all.
 
 ## The Cost on Per-Output-Channel Weight Scales
 
@@ -106,7 +91,7 @@ The combined error is measured directly: quantize the smoothed layer and compare
 | B | 0.60 | 1.24% |
 | B | 0.75 | 1.29% |
 | B | 0.90 | 1.40% |
-*Table 18.3 — Per-layer output error across the \(\alpha\) sweep.*
+*Table 18.3 — Per-layer output error across the \\(\\alpha\\) sweep.*
 
 Table 18.3 shows that Layer A improves fourfold at its best \\(\alpha\\) and degrades on either side: too little migration leaves the activation collapse, too much moves it into the weights. Layer B gains little at any \\(\alpha\\), because its activations were never the problem. The original SmoothQuant paper also defines three operating points: O1 uses per-token dynamic activations, O2 per-tensor dynamic activations, and O3 per-tensor static activations. In real models the optimum differs between layers and model families; the SmoothQuant authors report 0.5 for OPT and BLOOM, 0.75 for GLM-130B, and 0.8–0.9 for Llama-family models. The standard procedure is a per-layer grid sweep of \\(\alpha\\) over a calibration set, choosing the value that minimizes output error.
 

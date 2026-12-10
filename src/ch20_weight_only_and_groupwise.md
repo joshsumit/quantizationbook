@@ -11,16 +11,7 @@ Weight-only quantization stores the weights of a linear layer in a low-precision
 The fused path in Figure 20.1 keeps the compressed weights in memory and reconstructs
 their floating-point values on chip.
 
-```text
- HBM                        registers / shared memory            tensor cores
-+-------------------+       +-----------------------------+      +----------------+
-| packed INT4 W     | ----> | unpack nibbles              |      |                |
-| (0.5 byte/weight) |       | q -> FP16, multiply by S_g  | ---> | FP16 x FP16    |
-| FP16 scales S_g   | ----> | (zero-point if asymmetric)  |      | FP32 accumulate| --> FP16 Y
-+-------------------+       +-----------------------------+      +----------------+
- FP16 activations X  ------------------------------------------------>
-```
-
+<img src="diagrams/ch20_fig_1.svg" alt="Fused W4A16 weight data flow from HBM through on-chip dequantization to tensor cores." style="width:100%; height:auto; display:block;" />
 *Figure 20.1 — Data flow of a fused W4A16 linear layer. Only the packed weights and their scales cross the memory bus in compressed form; dequantization happens on chip.*
 
 Because the activations never leave floating point, a weight-only layer has no requantization boundary. The integer accumulator, the fixed-point multiplier and the output zero-point of Part II do not exist on this path. The only quantization error is the fixed difference between each weight and its stored code. That error is deterministic: it is fixed when the checkpoint is written and is independent of the data that flows through at run time. Calibration data plays a role only when an algorithm uses it to choose better codes, which is the subject of Chapter 21.
@@ -126,18 +117,7 @@ Memory and instruction sets address bytes, so two 4-bit codes share one byte. Th
 Figure 20.2 traces a two-code word through the conversion used by the
 kernel:
 
-```text
-signed INT4 codes: q0 = 3, q1 = −5
-two's-complement nibbles:  0x3, 0xB
-offset-8 codes:            u0 = 11, u1 = 3
-packed word:               w = 0x0003000B
-mask low nibble of each halfword:
-  w & 0x000F000F = 0x0003000B
-insert FP16 bias:           | 0x64006400 = 0x6403640B
-FP16 lanes (low, high):      [1035, 1027]
-subtract 1032 from each:     [3, −5] = [u0 − 8, u1 − 8]
-```
-
+<img src="diagrams/ch20_fig_2.svg" alt="Two signed INT4 values packed into a word and converted to FP16 lanes." style="width:100%; height:auto; display:block;" />
 *Figure 20.2 — Two packed codes through the FP16 magic-number conversion.*
 
 Listing 20.1 quantizes a weight matrix group-wise with the symmetric convention and packs pairs of codes into bytes. The matching unpack routine sign-extends each nibble and multiplies by the group scale. The excerpt imports NumPy and matches the full runnable file.

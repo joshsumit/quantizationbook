@@ -56,3 +56,11 @@
 - [Appendix B: End-to-End Walkthroughs](appendix_b_end_to_end_walkthroughs.md)
 - [Appendix C: Notation and Conventions](appendix_c_notation_and_conventions.md)
 - [Appendix D: Glossary](appendix_d_glossary.md)
+- [Appendix E: Subject Index](appendix_e_index.md)
+- [Appendix F: Bibliography](appendix_f_bibliography.md)
+
+---
+
+# About the Author
+
+- [About the Author](00_about_the_author.md)

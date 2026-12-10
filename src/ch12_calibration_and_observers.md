@@ -33,15 +33,7 @@ An **observer** is a small stateful module attached to a tensor during calibrati
 
 Observers attach at the quantization boundaries of the graph that will be deployed. Chapter 8 defined a boundary as a point where the numeric domain changes, and Chapter 10 showed that fusion removes many of them. The fuse-before-calibrate rule from Chapter 10 therefore decides observer placement: calibrate the fused graph, so that each observer measures the tensor the integer kernel will actually produce. Figure 12.1 shows the Part II running block after fusion.
 
-```text
-            obs_x                      obs_h                         obs_y
-              |                          |                             |
-  x (FP32) --[Q]--> [ Linear1 + ReLU (fused) ] --> h --> [ Linear2 ] --> y
-                          |                                  |
-                    obs_W1 (per-channel,               obs_W2 (per-channel,
-                    axis 0, symmetric)                 axis 0, symmetric)
-```
-
+<img src="diagrams/ch12_fig_1.svg" alt="Activation and weight observer locations on the fused Linear1, ReLU, and Linear2 block." style="width:100%; height:auto; display:block;" />
 *Figure 12.1 — Observer placement on the fused Linear1→ReLU→Linear2 block. Activation observers sit at the three boundaries that survive fusion; weight observers read the weight tensors directly. No observer sits between Linear1 and ReLU, because that tensor never exists in INT8.*
 
 Figure 12.1 places observers at each fused-group output and directly on the

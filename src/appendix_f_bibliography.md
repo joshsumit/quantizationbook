@@ -1,0 +1,216 @@
+# Appendix F: Bibliography
+
+This bibliography consolidates the entries from the book’s Further Reading sections. Repeated works appear once; citation details follow the source entries.
+
+- Agrusa, A., et al. (2026). *What Matters for NVFP4 Training? A Comparative Study of Low-Precision Pretraining Recipes*. arXiv:2610.24343.
+- Ahmadian, A., et al. (2023). *Intriguing Properties of Quantization at Scale*. NeurIPS.
+- Ainslie, J., et al. (2023). *GQA: Training Generalized Multi-Query Transformer Models from Multi-Head Checkpoints*. EMNLP.
+- AMD. (2025). [*Data Types and Precision Support*](https://rocm.docs.amd.com/en/docs-7.0.1/reference/precision-support.html). ROCm 7.0.1 Documentation.
+- AMD. (2026). [*Instinct MI350 Series Microarchitecture*](https://rocm.docs.amd.com/en/docs-10.2.0/reference/gpu-arch/mi350.html). ROCm 10.2.0 Documentation.
+- Apache TVM. (2021). [*RFC: Quantization in TVM*](https://discuss.tvm.apache.org/t/rfc-quantization-quantization-in-tvm/9161). Apache TVM Discuss.
+- Apache TVM. (2026). [*Relax IR*](https://tvm.apache.org/docs/deep_dive/relax/index.html). Apache TVM Documentation.
+- Apache TVM. (2026). [*TVM Documentation*](https://tvm.apache.org/docs/index.html). Apache TVM Documentation.
+- Arm. (2025). [*Arm Architecture Reference Manual for A-profile Architecture*](https://support.arm.com/documentation/ddi0487/latest). Arm Documentation, DDI 0487.
+- Arm. (2025). [*TOSA Specification, version 1.0.1*](https://www.mlplatform.org/tosa/tosa_spec_1_0_1.html). ML Platform Specification.
+- Ashkboos, S., et al. (2024). *QuaRot: Outlier-Free 4-Bit Inference in Rotated LLMs*. NeurIPS.
+- Ashkboos, S., et al. (2024). *SliceGPT: Compress Large Language Models by Deleting Rows and Columns*. ICLR.
+- AWS. (2025). *Announcing Amazon EC2 Trn3 UltraServers for Faster, Lower-Cost Generative AI Training*. AWS News.
+- AWS. (2026). *Trainium2 Architecture Guide for NKI*. AWS Neuron Documentation.
+- Badri, H., Shaji, A. (2023). *Half-Quadratic Quantization of Large Machine Learning Models*. arXiv:2305.14314.
+- Bai, Y., Lv, X., Zhang, J., et al. (2024). *LongBench: A Bilingual, Multitask Benchmark for Long Context Understanding*. ACL 2024.
+- Banner, R., Nahshan, Y., Soudry, D. (2019). *Post Training 4-bit Quantization of Convolutional Networks for Rapid-Deployment*. NeurIPS.
+- Bengio, Y., Léonard, N., Courville, A. (2013). *Estimating or Propagating Gradients Through Stochastic Neurons for Conditional Computation*. arXiv:1308.3432.
+- Bennett, W. R. (1948). *Spectra of Quantized Signals*. Bell System Technical Journal, 27(3).
+- Bhalgat, Y., Lee, J., Nagel, M., Blankevoort, T., Kwak, N. (2020). *LSQ+: Improving Low-Bit Quantization through Learnable Offsets and Better Initialization*. arXiv:2004.09576.
+- Bondarenko, Y., et al. (2023). *Quantizable Transformers: Removing Outliers by Helping Attention Heads Do Nothing*. NeurIPS.
+- Cai, Y., Yao, Z., Dong, Z., Gholami, A., Mahoney, M., Keutzer, K. (2020). *ZeroQ: A Novel Zero Shot Quantization Framework*. CVPR.
+- Castro, R., et al. (2025). *Bridging the Gap Between Promise and Performance for Microscaling FP4 Quantization*. arXiv:2509.23202.
+- Castro, R., et al. (2025). *Quartet: Native FP4 Training Can Be Optimal for Large Language Models*. NeurIPS.
+- Chee, J., et al. (2023). *QuIP: 2-Bit Quantization of Large Language Models With Guarantees*. NeurIPS.
+- Chen, M., Shao, W., Xu, P., Wang, J., Gao, P., Zhang, K., Luo, P. (2025). *EfficientQAT: Efficient Quantization-Aware Training for Large Language Models*. Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics.
+- Choi, J., et al. (2018). *PACT: Parameterized Clipping Activation for Quantized Neural Networks*. arXiv:1805.06085.
+- Chu, K., Xiang, D., Shen, Z., Yang, Y., Liu, Z., and Zhang, W. (2025). *Dynamic Expert Quantization for Scalable Mixture-of-Experts Inference*. arXiv:2511.15015.
+- Cohere. (2026). *Production-Ready W4A8: vLLM Integration Explained*. Engineering Blog.
+- Colbert, I., Pappalardo, A., Petri-Koenig, J. (2023). *A2Q: Accumulator-Aware Quantization with Guaranteed Overflow Avoidance*. ICCV.
+- DeepSeek-AI. (2024). *DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model*. arXiv:2405.04434.
+- DeepSeek-AI. (2024). *DeepSeek-V3 Technical Report*. arXiv:2412.19437.
+- DeepSeek-AI. (2026). *FlashMLA: Efficient Multi-head Latent Attention Kernels*. Documentation.
+- Deng, J., Wang, S., Wang, D., Liu, Z., Chen, T., Yang, H., and Hu, J. (2026). *GEMQ: Global Expert-Level Mixed-Precision Quantization for MoE LLMs*. arXiv:2605.23078.
+- Dettmers, T., et al. (2023). *SpQR: A Sparse-Quantized Representation for Near-Lossless LLM Weight Compression*. arXiv:2306.03078.
+- Dettmers, T., Lewis, M., Belkada, Y., Zettlemoyer, L. (2022). *LLM.int8(): 8-bit Matrix Multiplication for Transformers at Scale*. NeurIPS.
+- Dettmers, T., Pagnoni, A., Holtzman, A., Zettlemoyer, L. (2023). *QLoRA: Efficient Finetuning of Quantized LLMs*. NeurIPS.
+- Dettmers, T., Zettlemoyer, L. (2023). *The Case for 4-bit Precision: k-bit Inference Scaling Laws*. ICML.
+- Dong, Z., et al. (2020). *HAWQ-V2: Hessian Aware trace-Weighted Quantization of Neural Networks*. NeurIPS.
+- Dong, Z., Yao, Z., Gholami, A., Mahoney, M. W., Keutzer, K. (2019). *HAWQ: Hessian AWare Quantization of Neural Networks with Mixed-Precision*. ICCV.
+- Dutta, A., Krishnan, S., Kwatra, N., Ramjee, R. (2024). *Accuracy is Not All You Need*. arXiv:2407.09141.
+- Efron, B. (1979). *Bootstrap Methods: Another Look at the Jackknife*. The Annals of Statistics.
+- Egiazarian, V., Panferov, A., Kuznedelev, D., Frantar, E., Babenko, A., Alistarh, D. (2024). *Extreme Compression of Large Language Models via Additive Quantization*. ICML.
+- EleutherAI. (2026). *Language Model Evaluation Harness Documentation*. Documentation.
+- Esser, S. K., McKinstry, J. L., Bablani, D., Appuswamy, R., Modha, D. S. (2020). *Learned Step Size Quantization*. ICLR.
+- Frantar, E., Ashkboos, S., Hoefler, T., Alistarh, D. (2023). *GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers*. ICLR.
+- Frantar, E., Castro, R. L., Chen, J., Hoefler, T., Alistarh, D. (2025). *MARLIN: Mixed-Precision Auto-Regressive Parallel Inference on Large Language Models*. PPoPP.
+- Frantar, E., Singh, S. P., Alistarh, D. (2022). *Optimal Brain Compression: A Framework for Accurate Post-Training Quantization and Pruning*. NeurIPS.
+- Fu, Z., Ding, N., Han, K., Yu, X., Li, X., Chen, X., Tang, Y., and Wang, Y. (2025). *EAQuant: Enhancing Post-Training Quantization for MoE Models via Expert-Aware Optimization*. arXiv:2506.13329.
+- ggml-org. (2025). [*llama.cpp Supports GPT-OSS in Native MXFP4 Format*](https://github.com/ggml-org/llama.cpp/discussions/15095). GitHub Discussion.
+- Gholami, A., et al. (2021). *A Survey of Quantization Methods for Efficient Neural Network Inference*. arXiv:2103.13630.
+- Goldberg, D. (1991). *What Every Computer Scientist Should Know About Floating-Point Arithmetic*. ACM Computing Surveys, 23(1).
+- Google. (2025). *Gemma 3 QAT Models: Bringing State-of-the-Art AI to Consumer GPUs*. Google Developers Blog.
+- Google. (2026). *Qualcomm NPU (AI Engine Direct) with LiteRT*. Documentation.
+- Google. (2026). *TPU7x (Ironwood) Performance Optimizations*. Google Cloud Documentation.
+- Gray, R. M., Neuhoff, D. L. (1998). *Quantization*. IEEE Transactions on Information Theory, 44(6).
+- Han, S., Mao, H., Dally, W. J. (2016). *Deep Compression: Compressing Deep Neural Networks with Pruning, Trained Quantization and Huffman Coding*. ICLR.
+- Han, S., Pool, J., Tran, J., Dally, W. J. (2015). *Learning both Weights and Connections for Efficient Neural Networks*. NeurIPS. (Table of 45 nm energy costs, including the 640 pJ DRAM access.)
+- Hassibi, B., Stork, D. G. (1993). *Second Order Derivatives for Network Pruning: Optimal Brain Surgeon*. NeurIPS.
+- He, K., et al. (2016). *Deep Residual Learning for Image Recognition*. CVPR. (ResNet-50 block structure.)
+- Hooper, C., et al. (2024). *KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization*. NeurIPS.
+- Horowitz, M. (2014). *Computing's Energy Problem (and What We Can Do About It)*. IEEE International Solid-State Circuits Conference (ISSCC).
+- Hsieh, C.-P., Sun, S., Kriman, S., et al. (2024). *RULER: What's the Real Context Size of Your Long-Context Language Models?* arXiv:2404.06654.
+- Hu, X., et al. (2025). *OSTQuant: Refining Large Language Model Quantization with Orthogonal and Scaling Transformations for Better Distribution Fitting*. arXiv:2501.13987.
+- Huang, W., Ma, X., Qin, H., Zheng, X., Lv, C., Chen, H., Luo, J., Qi, X., Liu, X., Magno, M. (2024). *How Good Are Low-bit Quantized LLaMA3 Models? An Empirical Study*. arXiv:2404.14047.
+- Hugging Face. (2026). *LightEval Documentation*. Documentation.
+- Hutchinson, M. F. (1989). *A Stochastic Estimator of the Trace of the Influence Matrix for Laplacian Smoothing Splines*. *Communications in Statistics—Simulation and Computation*, 18(3). https://doi.org/10.1080/03610918908812806
+- IEEE (2019). *IEEE Standard for Floating-Point Arithmetic*. IEEE Std 754-2019.
+- Intel. (2026). *Intel 64 and IA-32 Architectures Software Developer's Manual*. Documentation.
+- Intel. (2026). *Run Inference Using FP8*. Gaudi Documentation, Version 1.24.2.
+- IREE. (2024). *IREE / MLIR / Linalg Tutorial*. Documentation.
+- IREE. (2026). *Quantization*. Documentation.
+- Jacob, B., et al. (2018). *Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference*. CVPR. (Batch-norm folding for integer inference.)
+- Kalamkar, D., et al. (2019). *A Study of BFLOAT16 for Deep Learning Training*. arXiv:1905.12322.
+- Khudia, D., et al. (2021). *FBGEMM: Enabling High-Performance Low-Precision Deep Learning Inference*. arXiv:2101.05615.
+- Kim, S., Gholami, A., Yao, Z., Mahoney, M.W., Keutzer, K. (2021). *I-BERT: Integer-only BERT Quantization*. Proceedings of the 38th International Conference on Machine Learning, PMLR 139:5506–5518.
+- Krishnamoorthi, R. (2018). *Quantizing Deep Convolutional Networks for Efficient Inference: A Whitepaper*. arXiv:1806.08342.
+- Kumar, T., Ankner, Z., Spector, B. F., Bordelon, B., Muennighoff, N., Paul, M., Pehlevan, C., Ré, C., Raghunathan, A. (2024). *Scaling Laws for Precision*. arXiv:2411.04330.
+- Kurtić, E., Marques, A., Pandit, S., Kurtz, M., Alistarh, D. (2025). *“Give Me BF16 or Give Me Death”? Accuracy-Performance Trade-Offs in LLM Quantization*. ACL; arXiv:2411.02355.
+- Kwon, W., et al. (2023). *Efficient Memory Management for Large Language Model Serving with PagedAttention*. SOSP 2023.
+- Leviathan, Y., Kalman, M., and Matias, Y. (2023). *Fast Inference from Transformers via Speculative Decoding*. ICML 2023.
+- Li, G., Jia, Z., Feng, X., Wang, Y. (2021). *LoWino: Towards Efficient Low-Precision Winograd Convolutions on Modern CPUs*. ICPP.
+- Li, M., Lin, Y., Zhang, Z., Cai, T., Li, X., Guo, J., Xie, E., Meng, C., Zhu, J.-Y., and Han, S. (2024). *SVDQuant: Absorbing Outliers by Low-Rank Components for 4-Bit Diffusion Models*. arXiv:2411.05007.
+- Li, X., Liu, Y., Lian, L., Yang, H., Dong, Z., Kang, D., Zhang, S., and Keutzer, K. (2023). *Q-Diffusion: Quantizing Diffusion Models*. ICCV 2023.
+- Li, Y., et al. (2021). *BRECQ: Pushing the Limit of Post-Training Quantization by Block Reconstruction*. ICLR.
+- Li, Y., Yu, Y., Liang, C., He, P., Karampatziakis, N., Chen, W., Zhao, T. (2024). *LoftQ: LoRA-Fine-Tuning-Aware Quantization for Large Language Models*. ICLR.
+- Li, Z., Xiao, J., Yang, L., and Gu, Q. (2023). *RepQ-ViT: Scale Reparameterization for Post-Training Quantization of Vision Transformers*. arXiv:2212.08254.
+- Lin, H., et al. (2024). *DuQuant: Distributing Outliers via Dual Transformation Makes Stronger Quantized LLMs*. arXiv:2406.01721.
+- Lin, J., Tang, J., Tang, H., Yang, S., Chen, W.-M., Wang, W.-C., Xiao, G., Dang, X., Gan, C., Han, S. (2024). *AWQ: Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration*. MLSys.
+- Lin, Y., Tang, H., Yang, S., Zhang, Z., Xiao, G., Gan, C., Han, S. (2025). *QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving*. MLSys; arXiv:2405.04532.
+- Liu, R., et al. (2024). *IntactKV: Improving Large Language Model Quantization by Keeping Pivot Tokens Intact*. arXiv:2403.01241.
+- Liu, Z., et al. (2023). *LLM-QAT: Data-Free Quantization Aware Training for Large Language Models*. arXiv:2305.17888.
+- Liu, Z., et al. (2024). *KIVI: A Tuning-Free Asymmetric 2bit Quantization for KV Cache*. ICML.
+- Liu, Z., et al. (2024). *SpinQuant: LLM Quantization with Learned Rotations*. arXiv:2405.16406.
+- Liu, Z., et al. (2025). *ParetoQ: Improving Scaling Laws in Extremely Low-bit LLM Quantization*. NeurIPS.
+- Ma, S., et al. (2024). *The Era of 1-bit LLMs: All Large Language Models are in 1.58 Bits*. arXiv:2402.17764.
+- Ma, S., et al. (2025). *BitNet b1.58 2B4T Technical Report*. arXiv:2504.12285.
+- Ma, Y., et al. (2024). *AffineQuant: Affine Transformation Quantization for Large Language Models*. arXiv:2403.12544.
+- Malinovskii, V., Mazur, D., Ilin, I., Kuznedelev, D., Burlachenko, K., Yi, K., Alistarh, D., Richtarik, P. (2024). *PV-Tuning: Beyond Straight-Through Estimation for Extreme LLM Compression*. NeurIPS.
+- McNemar, Q. (1947). *Note on the Sampling Error of the Difference Between Correlated Proportions or Percentages*. Psychometrika.
+- Micikevicius, P., et al. (2018). *Mixed Precision Training*. International Conference on Learning Representations (ICLR).
+- Micikevicius, P., et al. (2022). *FP8 Formats for Deep Learning*. arXiv:2209.05433.
+- Migacz, S. (2017). *8-bit Inference with TensorRT*. NVIDIA GPU Technology Conference.
+- Mishra, A., Latorre, J. A., Pool, J., et al. (2021). *Accelerating Sparse Deep Neural Networks*. arXiv:2104.08378.
+- Miyashita, D., Lee, E. H., Murmann, B. (2016). *Convolutional Neural Networks using Logarithmic Data Representation*. arXiv:1603.01025.
+- MLIR Project. (2026). *'quant' Dialect*. Documentation.
+- MLIR Project. (2026). *TOSA Dialect*. Documentation.
+- Nagel, M., Amjad, R. A., van Baalen, M., Louizos, C., Blankevoort, T. (2020). *Up or Down? Adaptive Rounding for Post-Training Quantization*. ICML.
+- Nagel, M., et al. (2021). *A White Paper on Neural Network Quantization*. arXiv:2106.08295.
+- Nagel, M., Fournarakis, M., Bondarenko, Y., Blankevoort, T. (2022). *Overcoming Oscillations in Quantization-Aware Training*. ICML.
+- Nagel, M., van Baalen, M., Blankevoort, T., Welling, M. (2019). *Data-Free Quantization Through Weight Equalization and Bias Correction*. ICCV.
+- Neural Magic. (2024). *Meta-Llama-3.1-405B-Instruct-FP8*. Hugging Face model card.
+- Noune, B., et al. (2022). *8-bit Numerical Formats for Deep Neural Networks*. arXiv:2206.02915.
+- NVIDIA. (2022). *NVIDIA H100 Tensor Core GPU Datasheet*. Documentation.
+- NVIDIA. (2024). *NVIDIA DGX B200 Datasheet*. Documentation.
+- NVIDIA. (2024). *TensorRT 10.1.0 Release Notes*. Documentation. https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/getting-started/release-notes-10/10.1.0.html
+- NVIDIA. (2025). *Introducing NVFP4 for Efficient and Accurate Low-Precision Inference*. Technical documentation.
+- NVIDIA. (2025). *Optimizing Inference for Long Context and Large Batch Sizes with NVFP4 KV Cache*. NVIDIA Technical Blog.
+- NVIDIA. (2025). [*TensorRT 11.0.0 Release Notes and Migration Guide*](https://docs.nvidia.com/deeplearning/tensorrt/latest/getting-started/release-notes-11/11.0.0.html). Documentation.
+- NVIDIA. (2026). *API Card: Hopper Pipeline (wgmma)*. cuBLASDx documentation.
+- NVIDIA. (2026). *CUDA C++ Programming Guide* and *PTX ISA*. Documentation.
+- NVIDIA. (2026). *KV Cache*. TensorRT-LLM Documentation.
+- NVIDIA. (2026). [*Model Optimizer Support Matrix and Quantization Guides*](https://nvidia.github.io/Model-Optimizer/guides/0_support_matrix.html). Documentation.
+- NVIDIA. (2026). *Model Quantization: Turn FP8 Checkpoints into High-Performance Inference Engines with NVIDIA TensorRT*. NVIDIA Developer Technical Blog.
+- NVIDIA. (2026). [*MoE as Dense GEMM: Optimizing Low-Latency MoE Inference on NVIDIA Blackwell*](https://nvidia.github.io/TensorRT-LLM/1.3.0rc25/blogs/tech_blog/blog24_MoE_as_Dense_GEMM.html). Documentation.
+- NVIDIA. (2026). *NVFP4 MLA: Unified 4-bit KV Cache Storage and Attention Compute in TensorRT-LLM*. Documentation.
+- NVIDIA. (2026). *Parallel Thread Execution ISA, Version 9.5*. Documentation.
+- NVIDIA. (2026). *Polygraphy*. Documentation.
+- NVIDIA. (2026). *Polygraphy, Nsight Systems and Nsight Compute User Guides*. Documentation.
+- NVIDIA. (2026). *TensorRT 11.0.0 Release Notes*. Documentation. https://docs.nvidia.com/deeplearning/tensorrt/latest/getting-started/release-notes-11/11.0.0.html
+- NVIDIA. (2026). [*TensorRT 11.5.0 Release Notes and Support Matrix*](https://docs.nvidia.com/deeplearning/tensorrt/latest/getting-started/release-notes-11/11.5.0.html). Documentation.
+- NVIDIA. (2026). *TensorRT Developer Guide: Working with Quantized Types and Quantization Workflows*. Documentation.
+- NVIDIA. (2026). [*TensorRT-LLM 1.2 Release Notes: TensorRT Backend Removal*](https://nvidia.github.io/TensorRT-LLM/1.3.0rc25/release-notes.html). Documentation.
+- NVIDIA. (2026). [*TensorRT-LLM 1.3.0rc25: Quantization and Model Support Matrices*](https://nvidia.github.io/TensorRT-LLM/1.3.0rc25/features/quantization.html). Documentation.
+- NVIDIA. (2026). [*TensorRT-LLM 1.3.0rc25 Quantization Documentation*](https://nvidia.github.io/TensorRT-LLM/1.3.0rc25/features/quantization.html). Documentation. Consult the release-specific model and hardware matrices.
+- NVIDIA. (2026). *TensorRT-LLM: Quantization*. Documentation.
+- NVIDIA. (2026). *TensorRT Migration Guide: Migrating from TensorRT 10.x to 11.x (Python API and trtexec)*. Documentation.
+- NVIDIA. (2026). [*TensorRT Support Matrix and Engine Compatibility*](https://docs.nvidia.com/deeplearning/tensorrt/latest/getting-started/support-matrix.html). Documentation.
+- NVIDIA. (2026). *Transformer Engine Documentation, Version 2.19*. Documentation.
+- NVIDIA. (2026). *Triton Inference Server: Model Configuration, TensorRT Backend and Deploying an LLM with Triton and TensorRT-LLM*. Documentation.
+- NVIDIA. (2026). *Turing Tuning Guide*. Documentation.
+- NVIDIA. (2026). *Warpgroup MMA Programming Guide*. CUTLASS Documentation.
+- NVIDIA, et al. (2025). *Pretraining Large Language Models with NVFP4*. arXiv:2509.25149.
+- oneDNN. (2026). *Int8 Computation Aspects*. Documentation.
+- ONNX. (2026). *ONNX Operator Specification*. Documentation.
+- ONNX. (2026). *QuantizeLinear and DequantizeLinear Operator Specifications, Opset 28*. Documentation.
+- ONNX Runtime. (2026). *Graph optimizations*. Documentation.
+- ONNX Runtime. (2026). *Quantization Debugging*. Documentation.
+- ONNX Runtime. (2026). *Quantize ONNX Models*. Documentation.
+- Open Compute Project. (2023). *Microscaling Formats (MX) Specification*. OCP.
+- Open Compute Project. (2023). *OCP 8-bit Floating Point Specification (OFP8), Revision 1.0*. Specification.
+- Open Compute Project. (2023). *OCP Microscaling Formats (MX) Specification, Version 1.0*. Specification.
+- Open Compute Project. (2026). *MicroXcaling (MX) Specification, Version 1.1*. Specification.
+- OpenAI. (2025). *gpt-oss Model Card*. Documentation.
+- OpenXLA. (2025). *StableHLO Quantization*. Documentation.
+- Pope, R., et al. (2023). *Efficiently Scaling Transformer Inference*. Proceedings of Machine Learning and Systems (MLSys).
+- PyTorch. (2026). *First Quantization Example*. torchao Documentation.
+- PyTorch. (2026). *PT2E Quantization*. torchao documentation.
+- PyTorch. (2026). *PyTorch Numeric Suite*. Documentation.
+- PyTorch. (2026). *Quantization*. Documentation. (Module fusion and export flow.)
+- PyTorch. (2026). *Reproducibility*. Documentation.
+- PyTorch. (2026). *torch.set_float32_matmul_precision*. Documentation.
+- PyTorch. (2026). *Torch-TensorRT: Post-Training Quantization Examples*. Documentation.
+- Qualcomm. (2024). *Qualcomm Hexagon V73 HVX Programmer's Reference Manual*. Documentation.
+- Qualcomm. (2026). [*AIMET Documentation: Quantization Simulation, Sequential MSE, Low-Power Blockwise Quantization and Encoding Format Specification*](https://github.com/qualcomm/aimet/blob/develop/Docs/index.rst). Documentation.
+- Qualcomm. (2026). [*Genie `genie-t2t-run` Tool Documentation*](https://docs.qualcomm.com/nav/home/genie-t2t-run.html?product=924033590759186372&version=2.52.0). Documentation.
+- Qualcomm. (2026). [*QNN HTP Backend Configuration: VTCM and Graph Options*](https://docs.qualcomm.com/doc/80-63442-10/topic/htp_auto_optimization.html?product=895724676033554725&latest=true&facet=QualcommAIEngineDirectSDK). Documentation.
+- Qualcomm. (2026). [*QNN Supported SoCs and Architecture IDs, QAIRT 2.52.0*](https://docs.qualcomm.com/doc/80-63442-10/topic/QNN_general_overview.html?product=1601111740010412&version=2.52.0). Documentation.
+- Qualcomm. (2026). [*Qualcomm AI Engine Direct SDK Release Notes, version 2.52.0 (October 31, 2026)*](https://docs.qualcomm.com/nav/home/release_notes.html?product=1601111740010412). Documentation.
+- Qualcomm. (2026). [*Qualcomm AI Hub Workbench API Documentation*](https://workbench.aihub.qualcomm.com/docs/hub/generated/qai_hub.Client.html). Documentation.
+- Qualcomm. (2026). *Qualcomm AI Runtime SDK (QAIRT): QNN HTP Backend, Tools and Migration Guide*. Documentation.
+- Qualcomm. (2026). *Qualcomm Hexagon V81 HMX Programmer's Reference Manual*. Documentation.
+- Reddi, V. J., et al. (2020). *MLPerf Inference Benchmark*. ISCA 2020. (Accuracy targets at 99% and 99.9% of the reference.)
+- Rouhani, B. D., et al. (2023). *Microscaling Data Formats for Deep Learning*. arXiv:2310.10537.
+- Shah, J., et al. (2024). *FlashAttention-3: Fast and Accurate Attention with Asynchrony and Low-precision*. arXiv:2407.08608.
+- Shang, Y., Yuan, Z., Xie, B., Wu, B., Yan, Y. (2023). *Post-training Quantization on Diffusion Models*. CVPR.
+- Shao, W., et al. (2024). *OmniQuant: Omnidirectionally Calibrated Quantization for Large Language Models*. ICLR.
+- Shazeer, N. (2020). *GLU Variants Improve Transformer*. arXiv:2002.05202.
+- Siddegowda, S., et al. (2022). *Neural Network Quantization with AI Model Efficiency Toolkit (AIMET)*. arXiv:2201.08442.
+- Sun, M., et al. (2024). *Massive Activations in Large Language Models*. arXiv:2402.17762.
+- Sun, Y., et al. (2024). *FlatQuant: Flatness Matters for LLM Quantization*. arXiv:2410.09426.
+- TensorFlow. (2022). *TensorFlow Lite table operator reference tests*. Source code.
+- TensorFlow. (2024). *Post-training integer quantization with int16 activations*. Documentation.
+- TensorFlow. (2024). *TensorFlow Lite 8-bit quantization specification*. Documentation.
+- TensorFlow. (2026). *Inspecting Quantization Errors with Quantization Debugger*. Documentation.
+- TensorFlow Lite. (2026). *8-Bit Quantization Specification*. Documentation.
+- Triton. (2026). *Triton Language Documentation*. Documentation.
+- Tseng, A., Chee, J., Sun, Q., Kuleshov, V., De Sa, C. (2024). *QuIP#: Even Better LLM Quantization with Hadamard Incoherence and Lattice Codebooks*. ICML.
+- Tseng, A., Sun, Q., Hou, D., De Sa, C. (2024). *QTIP: Quantization with Trellises and Incoherence Processing*. NeurIPS.
+- van Baalen, M., et al. (2023). *FP8 versus INT8 for Efficient Deep Learning Inference*. arXiv:2303.17951.
+- Vaswani, A., et al. (2017). *Attention Is All You Need*. NeurIPS.
+- vLLM. (2025). *INT8 W8A8*. Documentation.
+- vLLM Project. (2026). [*GPT-OSS Recipe*](https://docs.vllm.ai/projects/recipes/en/stable/OpenAI/GPT-OSS.html). Documentation.
+- vLLM Project. (2026). *Machete*. vLLM 0.14.0 Documentation.
+- vLLM Project. (2026). *Quantized KV Cache*. Documentation.
+- Wang, K., Liu, Z., Lin, Y., Lin, J., Han, S. (2019). *HAQ: Hardware-Aware Automated Quantization with Mixed Precision*. CVPR.
+- Wei, X., et al. (2023). *Outlier Suppression: Pushing the Limit of Low-bit Transformer Language Models*. ICML.
+- Wei, X., Gong, R., Li, Y., Liu, X., Yu, F. (2022). *QDrop: Randomly Dropping Quantization for Extremely Low-bit Post-Training Quantization*. arXiv:2203.05740.
+- Widrow, B., and Kollár, I. (2008). *Quantization Noise: Roundoff Error in Digital Computation, Signal Processing, Control, and Communications*. Cambridge University Press.
+- Williams, S., Waterman, A., Patterson, D. (2009). *Roofline: An Insightful Visual Performance Model for Multicore Architectures*. Communications of the ACM, 52(4).
+- Wu, H., Judd, P., Zhang, X., Isaev, M., and Micikevicius, P. (2020). *Integer Quantization for Deep Learning Inference: Principles and Empirical Evaluation*. arXiv:2004.09602.
+- Xiao, G., et al. (2023). *SmoothQuant: Accurate and Efficient Post-Training Quantization for Large Language Models*. ICML.
+- Xiao, G., Tian, Y., Chen, B., Han, S., Lewis, M. (2024). *Efficient Streaming Language Models with Attention Sinks*. ICLR.
+- Xu, Y., Xie, L., Gu, X., Chen, X., Chang, H., Zhang, H., Chen, Z., Zhang, X., Tian, Q. (2024). *QA-LoRA: Quantization-Aware Low-Rank Adaptation of Large Language Models*. ICLR.
+- Yao, Z., Dong, Z., Zheng, Z., Gholami, A., Yu, J., Tan, E., Wang, L., Huang, Q., Wang, Y., Mahoney, M., Keutzer, K. (2021). *HAWQ-V3: Dyadic Neural Network Quantization*. Proceedings of the 38th International Conference on Machine Learning, PMLR 139:11875–11886.
+- Yao, Z., et al. (2022). *ZeroQuant: Efficient and Affordable Post-Training Quantization for Large-Scale Transformers*. NeurIPS.
+- Yu, G.-I., et al. (2022). *Orca: A Distributed Serving System for Transformer-Based Generative Models*. OSDI 2022.
+- Yuan, Z., Xue, C., Chen, Y., Wu, Q., and Sun, G. (2022). *PTQ4ViT: Post-Training Quantization for Vision Transformers with Twin Uniform Quantization*. arXiv:2111.12293.
+- Zhang, B., Sennrich, R. (2019). *Root Mean Square Layer Normalization*. arXiv:1910.07467.
+- Zhang, J., et al. (2024). *SageAttention2 Technical Report: Accurate 4 Bit Attention for Plug-and-play Inference Acceleration*. arXiv:2411.10958.
+- Zhang, J., Wei, J., Zhang, P., Zhu, J., Chen, J. (2025). *SageAttention: Accurate 8-Bit Attention for Plug-and-play Inference Acceleration*. ICLR.
+- Zuo, Y., et al. (2025). *The Geometry of LLM Quantization: GPTQ as Babai's Nearest Plane Algorithm*. arXiv:2507.18553.

@@ -8,16 +8,18 @@ No part of the text of this book may be reproduced, stored in a retrieval system
 
 ## Companion Code
 
-The companion code in the `code/` directory of the book's repository is licensed separately under the Apache License, Version 2.0. The full licence text is in `code/LICENSE`. Code excerpts printed in this book are covered by the same licence and may be used in software under its terms.
+The companion code in the `code/` directory of the book's repository is licensed separately under the Apache License, Version 2.0. The full license text is in `code/LICENSE`. Code excerpts printed in this book are covered by the same license and may be used in software under its terms.
 
 ## Trademarks
 
-Arm, Neon and SVE are trademarks of Arm Limited. Intel, AVX-512 and Xeon are trademarks of Intel Corporation. AMD, Instinct and ROCm are trademarks of Advanced Micro Devices, Inc. NVIDIA, CUDA, TensorRT, TensorRT-LLM, Hopper, Ada Lovelace, Blackwell, Nsight and Triton Inference Server are trademarks of NVIDIA Corporation. Qualcomm, Snapdragon, Hexagon and Qualcomm AI Engine Direct are trademarks of Qualcomm Incorporated. Google, TensorFlow, TensorFlow Lite and LiteRT are trademarks of Google LLC. PyTorch is a trademark of The Linux Foundation. ONNX is a trademark of LF Projects, LLC. Llama is a trademark of Meta Platforms, Inc. Other product and company names are trademarks of their respective owners. They are used for identification only, and their use implies no endorsement by or affiliation with the trademark holders.
+Product names, company names and trademarks mentioned in this book are the property of their respective owners. Their use is for identification only and does not imply endorsement or affiliation. Snapdragon and Qualcomm branded products are products of Qualcomm Technologies, Inc. and/or its subsidiaries.
 
 ## Disclaimer
 
 The information in this book is distributed on an "as is" basis. The author has taken care to verify the technical content, including tool versions and APIs current as of December 2026, but makes no warranty, express or implied, and accepts no liability for errors, omissions or damages arising from the use of the information or code.
 
 ## Colophon
+
+ISBN: [Publisher to supply]
 
 First edition, 2026. Written in Markdown and built with mdBook; mathematics typeset with MathJax.

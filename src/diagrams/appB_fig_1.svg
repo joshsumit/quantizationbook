@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="365" viewBox="0 0 600 365" role="img" aria-labelledby="title description">
+  <title id="title">Figure B.1: The deployed classifier graph with UINT8 and INT8 tensors, INT32 accumulators, requantization boundaries, and dequantized logits.</title>
+  <desc id="description">The deployed classifier graph with UINT8 and INT8 tensors, INT32 accumulators, requantization boundaries, and dequantized logits.</desc>
+  <rect width="600" height="365" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> x    FP32 [B, 4] --quantize--&gt; UINT8   S = 0.0290196, Z = 79</text>
+    <text x="20" y="44.5" xml:space="preserve"> |</text>
+    <text x="20" y="63.0" xml:space="preserve"> Linear1 (BN1 folded)   W1: INT8 [8, 4], one scale per row;</text>
+    <text x="20" y="81.5" xml:space="preserve">                        bias INT32 with Z_x folded in</text>
+    <text x="20" y="100.0" xml:space="preserve"> |    INT32 accumulator, scale S_x * S_w1[n]</text>
+    <text x="20" y="118.5" xml:space="preserve"> B1   requantize: M[n], shift[n]; clamp [0, 255] is the ReLU</text>
+    <text x="20" y="137.0" xml:space="preserve"> |</text>
+    <text x="20" y="155.5" xml:space="preserve"> h1   UINT8 [B, 8]   S = 0.0152799, Z = 0</text>
+    <text x="20" y="174.0" xml:space="preserve"> |</text>
+    <text x="20" y="192.5" xml:space="preserve"> Linear2 (BN2 folded)   W2: INT8 [8, 8], one scale per row; bias INT32</text>
+    <text x="20" y="211.0" xml:space="preserve"> B2   requantize; clamp [0, 255] is the ReLU</text>
+    <text x="20" y="229.5" xml:space="preserve"> |</text>
+    <text x="20" y="248.0" xml:space="preserve"> h2   UINT8 [B, 8]   S = 0.0157612, Z = 0</text>
+    <text x="20" y="266.5" xml:space="preserve"> |</text>
+    <text x="20" y="285.0" xml:space="preserve"> Linear3                W3: INT8 [2, 8], one scale per row; bias INT32</text>
+    <text x="20" y="303.5" xml:space="preserve"> B3   requantize; clamp [-128, 127]</text>
+    <text x="20" y="322.0" xml:space="preserve"> |</text>
+    <text x="20" y="340.5" xml:space="preserve"> y    INT8 [B, 2]    S = 0.0205968, Z = 110  --dequantize--&gt; logits</text>
+  </g>
+</svg>

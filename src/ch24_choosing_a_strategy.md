@@ -1,8 +1,8 @@
 # Chapter 24: Choosing a Quantization Strategy
 
-Chapter 22 completed the inventory of tensors in a large language model: the weights (Chapters 20 and 21), the activations that enter the linear layers (Chapters 17 to 19), and the key–value cache, whose size grows with every token served. Parts III and IV together supply more than a dozen techniques, each with its own cost, accuracy profile and hardware requirement. A deployment uses a few of them at once, and the combination that works on a data-centre GPU usually fails on a phone, and the reverse.
+Chapter 22 completed the inventory of tensors in a large language model: the weights (Chapters 20 and 21), the activations that enter the linear layers (Chapters 17 to 19), and the key–value cache, whose size grows with every token served. Parts III and IV together supply more than a dozen techniques, each with its own cost, accuracy profile and hardware requirement. A deployment uses a few of them at once, and the combination that works on a data-center GPU usually fails on a phone, and the reverse.
 
-This chapter turns the techniques into a decision procedure. It frames the choice as three questions: where the workload sits on the roofline, what the target executes natively, and how much accuracy the application can give up. It then answers them by workload and by hardware, collects every technique into one comparison table, and maps each technique onto the failure patterns of Chapter 16 in a single matrix. Large language models get their own diagnostic extension, with the same pattern names applied to LLM-specific symptoms. The chapter ends with the Part IV running example deployed twice, on a data-centre GPU and on a mobile NPU. After reading it you can pick a starting scheme for a new model and target, predict its systems gain from first principles, and name the next step when it misses its accuracy budget.
+This chapter turns the techniques into a decision procedure. It frames the choice as three questions: where the workload sits on the roofline, what the target executes natively, and how much accuracy the application can give up. It then answers them by workload and by hardware, collects every technique into one comparison table, and maps each technique onto the failure patterns of Chapter 16 in a single matrix. Large language models get their own diagnostic extension, with the same pattern names applied to LLM-specific symptoms. The chapter ends with the Part IV running example deployed twice, on a data-center GPU and on a mobile NPU. After reading it you can pick a starting scheme for a new model and target, predict its systems gain from first principles, and name the next step when it misses its accuracy budget.
 
 ## Three Questions Before Any Technique
 
@@ -12,7 +12,7 @@ The second is **what the target executes natively**. Chapter 11 defined the capa
 
 The third is **the accuracy budget**: the largest drop in the task metric the application accepts. The budget decides how far down the list of techniques to go. Every technique beyond plain post-training quantization costs engineering time, offline compute or training data, so the procedure starts with the cheapest technique that fits the first two answers and escalates only while the budget is missed.
 
-The design space has three axes. The **format** is the grid: INT8, INT4, FP8, FP4, or a mix. The **granularity** is how many values share a scale: per tensor, channel, group, token or block (Chapter 5). The **production method** is how the scales and codes are chosen: calibration, output-aware rounding, equivalence transforms, runtime scaling, or training. Precision-aware scaling laws also predict that post-training quantization loss can grow as a model is trained on more data, so parameter count alone does not predict low-bit robustness (Kumar et al., 2024). Mobile and embedded NPUs commonly use static integer formats, while data-centre GPUs offer integer and floating-point paths; a model can therefore need separate encodings for edge and server deployment.
+The design space has three axes. The **format** is the grid: INT8, INT4, FP8, FP4, or a mix. The **granularity** is how many values share a scale: per tensor, channel, group, token or block (Chapter 5). The **production method** is how the scales and codes are chosen: calibration, output-aware rounding, equivalence transforms, runtime scaling, or training. Precision-aware scaling laws also predict that post-training quantization loss can grow as a model is trained on more data, so parameter count alone does not predict low-bit robustness (Kumar et al., 2024). Mobile and embedded NPUs commonly use static integer formats, while data-center GPUs offer integer and floating-point paths; a model can therefore need separate encodings for edge and server deployment.
 
 ## The Strategy Comparison
 
@@ -50,7 +50,7 @@ The rows that reduce bytes help memory-bound decode, while rows that reduce arit
 
 *Table 24.2 — Calibration effort, hardware support, and chapter references for each strategy.*
 
-Tables 24.1 and 24.2 narrow the choice before accuracy is considered. On a mobile NPU, dynamic scales and FP8/FP4 rows drop out; on a data-centre GPU without FP8, the FP8/FP4 rows drop out. Select among the remaining rows using the application's accuracy budget.
+Tables 24.1 and 24.2 narrow the choice before accuracy is considered. On a mobile NPU, dynamic scales and FP8/FP4 rows drop out; on a data-center GPU without FP8, the FP8/FP4 rows drop out. Select among the remaining rows using the application's accuracy budget.
 
 ## Choosing by Workload
 
@@ -68,7 +68,7 @@ BERT-class encoders process whole sequences at once, so their linear layers are 
 
 An LLM workload is a mix of prefill and decode, and the mix decides the scheme. Long prompts with short answers (summarization, retrieval-augmented generation, classification) and high-concurrency serving spend most of their time in prefill and in batched decode, both near or above the ridge point. Short prompts with long answers at low concurrency (chat for one user, code completion on a workstation) spend almost all their time in memory-bound decode.
 
-The roofline makes the contrast exact. On an H100-class GPU (990 TFLOP/s dense BF16, 1,979 TFLOP/s dense FP8, 3.35 TB/s; Chapter 1), the BF16 ridge point is 295 FLOP/byte and a BF16 linear layer turns compute-bound at about 295 tokens per step. Chapter 20 showed that INT4 weights raise the intensity of the same layer from \\(T\\) to \\(4T\\), so a W4A16 layer reaches the ridge at about 74 tokens. FP8 W8A8 halves the weight bytes and doubles the peak rate, so its intensity of \\(2T\\) meets a ridge of 590 at the same 295 tokens. FP8 W8A8 therefore gains about 2× in every regime: from bytes below the ridge and from arithmetic above it. W4A16 gains up to 3.9× below 74 tokens per step and nothing above, where its dequantization work becomes pure overhead. Decode-heavy, low-concurrency serving favours W4A16; prefill-heavy or high-concurrency serving favours W8A8, in FP8 where the hardware supports it and in INT8 with SmoothQuant where it does not. W4A8 kernels, which unpack INT4 weights into an FP8 or INT8 GEMM, combine both gains at the cost of more complex kernels, and 4-bit weight-and-activation formats double the arithmetic gain again on hardware with FP4 units.
+The roofline makes the contrast exact. On an H100-class GPU (990 TFLOP/s dense BF16, 1,979 TFLOP/s dense FP8, 3.35 TB/s; Chapter 1), the BF16 ridge point is 295 FLOP/byte and a BF16 linear layer turns compute-bound at about 295 tokens per step. Chapter 20 showed that INT4 weights raise the intensity of the same layer from \\(T\\) to \\(4T\\), so a W4A16 layer reaches the ridge at about 74 tokens. FP8 W8A8 halves the weight bytes and doubles the peak rate, so its intensity of \\(2T\\) meets a ridge of 590 at the same 295 tokens. FP8 W8A8 therefore gains about 2× in every regime: from bytes below the ridge and from arithmetic above it. W4A16 gains up to 3.9× below 74 tokens per step and nothing above, where its dequantization work becomes pure overhead. Decode-heavy, low-concurrency serving favors W4A16; prefill-heavy or high-concurrency serving favors W8A8, in FP8 where the hardware supports it and in INT8 with SmoothQuant where it does not. W4A8 kernels, which unpack INT4 weights into an FP8 or INT8 GEMM, combine both gains at the cost of more complex kernels, and 4-bit weight-and-activation formats double the arithmetic gain again on hardware with FP4 units.
 
 ### Long Context
 
@@ -83,13 +83,13 @@ The target narrows the choice before accuracy does. Table 24.3 gives the native 
 | Mobile NPU (Hexagon-class) | INT8 and 16-bit integer activations; INT8 and INT4 weights; FP16 on recent generations | Static, per-tensor | Static INT8 PTQ, then CLE, AdaRound, QAT | INT4 weights with INT16 activations, INT8 KV, all static |
 | x86 CPU | INT8 via VNNI (`vpdpbusd`) and AMX; BF16 on AMX | Static or dynamic | Static INT8 (PT2E, OpenVINO); dynamic INT8 for encoders | Weight-only INT4 or K-quants (llama.cpp's block-wise weight formats; Appendix A); INT8 dynamic activations |
 | Arm CPU | INT8 via `SDOT` and `SMMLA` | Static or dynamic | Static INT8 through XNNPACK | INT4 weights with dynamic INT8 activations; K-quants |
-| Data-centre GPU without FP8 (Ampere, Turing) | INT8 tensor cores, FP16/BF16 | Static or dynamic | INT8 PTQ in TensorRT | W4A16 (AWQ or GPTQ) for decode; W8A8 INT8 with SmoothQuant for prefill-heavy serving (vLLM, or TensorRT from a Q/DQ graph; TensorRT-LLM no longer serves it); FP8 KV storage |
-| Data-centre GPU with FP8 (Ada, Hopper, MI300, Gaudi) | FP8 and INT8 tensor cores | Static or dynamic, per-token or block | INT8 or FP8 PTQ | FP8 W8A8 with FP8 KV; W4A16 for low-concurrency decode |
-| Data-centre GPU with FP4 (Blackwell, MI350) | FP4, FP8, INT8 | Block scales in hardware | INT8 or FP8 PTQ | FP8 W8A8 first; NVFP4 or MXFP4 when the budget allows 4-bit activations |
+| Data-center GPU without FP8 (Ampere, Turing) | INT8 tensor cores, FP16/BF16 | Static or dynamic | INT8 PTQ in TensorRT | W4A16 (AWQ or GPTQ) for decode; W8A8 SmoothQuant prefill in vLLM or TensorRT from a Q/DQ graph (not listed in the TensorRT-LLM 1.3.0rc25 quantization matrix); FP8 KV storage |
+| Data-center GPU with FP8 (Ada, Hopper, MI300, Gaudi) | FP8 and INT8 tensor cores | Static or dynamic, per-token or block | INT8 or FP8 PTQ | FP8 W8A8 with FP8 KV; W4A16 for low-concurrency decode |
+| Data-center GPU with FP4 (Blackwell, MI350) | FP4, FP8, INT8 | Block scales in hardware | INT8 or FP8 PTQ | FP8 W8A8 first; NVFP4 or MXFP4 when the budget allows 4-bit activations |
 
 *Table 24.3 — Native low-precision envelopes and starting schemes by target class.*
 
-Table 24.3 shows that the target removes unsupported formats before accuracy tuning begins. NPUs run static integer graphs: their pipelines chain layers through constant requantization multipliers (Chapter 9), so dynamic scales and FP8 are outside the envelope, and the accuracy techniques must all happen offline. For the NPU meaning of A16 as UINT16, see Chapter 17 and Appendix C; the GPU meaning uses BF16 activations. CPUs support both static and dynamic paths and have modest compute, so LLMs on CPUs are bandwidth-bound and use weight-only formats. XNNPACK on Arm CPUs and torchao on x86 CPUs also offer INT4 weights with dynamically quantized INT8 activations, which use integer dot-product units for prefill. GPUs split by generation: INT8 W8A8 needs SmoothQuant or rotation on LLMs, while FP8 W8A8 usually needs neither.
+Table 24.3 shows that the target removes unsupported formats before accuracy tuning begins. NPUs run static integer graphs: their pipelines chain layers through constant requantization multipliers (Chapter 9), so dynamic scales and FP8 are outside the envelope, and the accuracy techniques must all happen offline. For the NPU meaning of A16 as UINT16, see Chapter 17 and Appendix C; the GPU meaning uses BF16 activations. CPUs support both static and dynamic paths and have modest compute, so LLMs on CPUs are bandwidth-bound and use weight-only formats. XNNPACK on Arm CPUs and torchao on x86 CPUs also offer INT4 weights with dynamically quantized INT8 activations, which use integer dot-product units for prefill. GPUs split by generation: INT8 W8A8 needs SmoothQuant or rotation on LLMs, while FP8 W8A8 usually needs neither. For the W8A8 backend boundary, vLLM documents INT8 W8A8 on Ampere-class NVIDIA GPUs, while the TensorRT-LLM 1.3.0rc25 quantization matrix does not list a SmoothQuant W8A8 recipe (vLLM, 2025; NVIDIA, 2026).
 
 ## Choosing by Accuracy Budget
 
@@ -97,19 +97,7 @@ Express the budget against the float baseline and in the metric the application 
 
 Within a fixed format, escalate through the production methods in order of cost and stop at the first that meets the budget. Figure 24.1 shows the order; each rung is a separate decision, made only after the diagnosis of Chapter 16 has named what the previous rung left behind.
 
-```text
- cost      rung                                              fixes, by pattern name
-  low   1  RTN / plain PTQ, per-channel weights               (baseline)
-   |    2  better observer, recalibration, domain data        Tail Clipping, Calibration Drift
-   |    3  finer granularity: per-token, per-group, blocks    Rounding Noise, Resolution Collapse
-   |    4  equivalence transforms: CLE, SmoothQuant,          Resolution Collapse
-   |       rotation; or a float grid (FP8) if native
-   |    5  output-aware rounding: AdaRound, GPTQ, AWQ         Rounding Noise at 4 bits
-   |    6  mixed precision from a sensitivity sweep           Concentrated Sensitivity
-   v    7  QAT (distillation-based for LLMs)                  Broad Sensitivity
-  high  8  change format: more bits, or a different scheme
-```
-
+<img src="diagrams/ch24_fig_1.svg" alt="Escalation ladder of quantization methods ordered by cost and failure pattern." style="width:100%; height:auto; display:block;" />
 *Figure 24.1 — Escalation ladder within a chosen format. Each rung is tried only when diagnosis shows the previous rung left a pattern it addresses.*
 
 The ladder is ordered by cost. The rungs are independent, so skip any rung whose pattern the diagnosis did not find. A tight budget on a static-only NPU often reaches rung 7, because the inexpensive dynamic and floating-point remedies are unavailable there; a loose budget on an FP8 GPU often stops at rung 1 with FP8 W8A8.
@@ -141,13 +129,13 @@ Table 24.4 shows that techniques that repair accuracy can introduce runtime cost
 
 The matrix shows that almost every column that fixes an accuracy pattern carries a `−` somewhere, and most of those sit in the runtime rows. Diagnose first, then pick the cheapest column with a `+` in the diagnosed row, and check the `−` entries of that column before applying it.
 
-Several entries summarise arguments made in earlier chapters. FP8 worsens Rounding Noise on compact tensors because its relative step near the top of the range is \\(1/14\\) of the absmax against INT8's \\(1/127\\) (Chapter 19), and it introduces Numerical Overflow when a non-saturating cast or a delayed-scaling spike produces infinities. Weight-only quantization removes every activation-side pattern at once, because activations and accumulation stay in floating point and no requantization boundary exists (Chapter 20), and pays for that with Dequantization Overhead past the INT4 ridge point. SmoothQuant and GPTQ both carry a `−` for Calibration Drift: SmoothQuant's per-channel factors and GPTQ's Hessian come from the calibration text, and a domain shift mis-sizes them. Rotations and dynamic scales add online operators, so on a target whose envelope lacks them they become Silent Fallback or Fusion Loss. QAT carries a `−` for Graph Mismatch because its fake-quant nodes must sit exactly where the deployed graph keeps its boundaries (Chapter 14).
+Several entries summarize arguments made in earlier chapters. FP8 worsens Rounding Noise on compact tensors because its relative step near the top of the range is \\(1/14\\) of the absmax against INT8's \\(1/127\\) (Chapter 19), and it introduces Numerical Overflow when a non-saturating cast or a delayed-scaling spike produces infinities. Weight-only quantization removes every activation-side pattern at once, because activations and accumulation stay in floating point and no requantization boundary exists (Chapter 20), and pays for that with Dequantization Overhead past the INT4 ridge point. SmoothQuant and GPTQ both carry a `−` for Calibration Drift: SmoothQuant's per-channel factors and GPTQ's Hessian come from the calibration text, and a domain shift mis-sizes them. Rotations and dynamic scales add online operators, so on a target whose envelope lacks them they become Silent Fallback or Fusion Loss. QAT carries a `−` for Graph Mismatch because its fake-quant nodes must sit exactly where the deployed graph keeps its boundaries (Chapter 14).
 
 Two rows deserve a reading across. Resolution Collapse has the most `+` entries, which reflects how much of Parts III and IV it motivated; the right column depends on where the outlier lives (weight channels: Grid or Rep; consistent activation channels: SQ; token-specific activations: Rot or Dyn; either, on capable hardware: FP). Broad Sensitivity has one `+`, QAT, which is why a model with that profile and no training budget must change format: more bits, or a weight-only scheme that leaves activations alone.
 
 ## LLM-Specific Diagnosis
 
-The diagnostic order of Chapter 16 applies to LLMs unchanged in structure. Three things change in practice: the metrics, the localisation units, and the symptoms that map onto each pattern.
+The diagnostic order of Chapter 16 applies to LLMs unchanged in structure. Three things change in practice: the metrics, the localization units, and the symptoms that map onto each pattern.
 
 ### Metrics
 
@@ -163,7 +151,8 @@ import torch.nn.functional as F
 def logit_agreement(ref_model, q_model, batches, bucket=4096):
     """Next-token KL(ref || quant) and top-1 agreement, bucketed by position."""
     stats = {}
-    for ids in batches:                                    # [batch, seq] token ids
+    # Each ids tensor has shape [batch, seq].
+    for ids in batches:
         lp_r = F.log_softmax(ref_model(ids).logits.float(), dim=-1)
         lp_q = F.log_softmax(q_model(ids).logits.float(), dim=-1)
         kl = (lp_r.exp() * (lp_r - lp_q)).sum(-1)          # [batch, seq]
@@ -271,7 +260,7 @@ and report variability; for greedy decoding, state the tie-breaking rule.
 These settings define the measured system just as the quantization format
 does.
 
-### Localisation Units
+### Localization Units
 
 Per-layer SQNR (Listing 16.1) works on the residual stream after each of the 32 blocks. Bisection by block (Listing 16.2) takes five halvings for 32 blocks; testing both halves at each round takes up to ten evaluations. LLMs add three further cuts, each of which quantizes one class of tensor and leaves the rest in BF16. **By tensor role**: quantize only weights, only activations, or only the KV cache, which separates the work of Chapters 18–19, 20–21 and 22. **By projection type**: quantize one of the seven projection types (q, k, v, o, gate, up, down) in all layers at once; down_proj, whose input is the SwiGLU product, is the usual culprit (Chapter 17). **By position**: compare KL in early and late position buckets, which separates cache and context effects from per-token ones. Each cut takes one evaluation, so all of them together cost about as much as a bisection.
 
@@ -302,7 +291,7 @@ Table 24.5 shows that LLM symptoms reuse a handful of patterns. Resolution Colla
 
 This walkthrough applies the procedure to the Part IV running example: 8.03 billion parameters, hidden size 4096, 32 layers, 32 query heads of dimension 128, 8 KV heads, MLP width 14,336, vocabulary 128,256. Its 32 decoder layers hold 6.98 billion parameters and the embedding and LM head 0.525 billion each. BF16 weights occupy 16.1 GB, and the BF16 KV cache costs 128 KiB per token (Chapter 22). Hardware figures are illustrative, taken from Chapter 1 for the GPU.
 
-### Data-Centre GPU with FP8
+### Data-Center GPU with FP8
 
 The target is an H100-class GPU with 80 GB of memory, 3.35 TB/s, and FP8 tensor cores. The workload is chat serving at 16 concurrent sequences of up to 32,768 tokens, with prompts of about 2,048 tokens.
 
@@ -347,7 +336,7 @@ A quantization strategy answers three questions in order: what limits the worklo
 
 The second question removes options before accuracy enters: NPUs run static integer graphs, CPUs are bandwidth-bound for LLMs and use weight-only formats, and GPUs split by generation into INT8, FP8 and FP4 envelopes. Within the remaining options, the escalation ladder runs from plain PTQ through observers, granularity, equivalence transforms, output-aware rounding and mixed precision to QAT, and each rung is justified by a pattern the diagnosis found. The technique-by-pattern matrix records which rung addresses which pattern and which runtime patterns it risks.
 
-For LLMs the diagnostic order of Chapter 16 keeps its structure and adds next-token KL, position buckets, task suites and three localisation cuts: by tensor role, by projection type and by position. The LLM symptoms map onto the same canonical names, with Resolution Collapse reached by four different routes and Calibration Drift by two. The running example showed the result: FP8 weights, activations and cache on a data-centre GPU, and INT4 weights with INT16 activations and an INT8 cache on a phone. Part V follows these choices into the vendor toolchains that implement them, starting with Chapter 25 on Qualcomm's stack for Snapdragon NPUs and continuing with Chapter 26 on NVIDIA's TensorRT, TensorRT-LLM and Model Optimizer.
+For LLMs the diagnostic order of Chapter 16 keeps its structure and adds next-token KL, position buckets, task suites and three localization cuts: by tensor role, by projection type and by position. The LLM symptoms map onto the same canonical names, with Resolution Collapse reached by four different routes and Calibration Drift by two. The running example showed the result: FP8 weights, activations and cache on a data-center GPU, and INT4 weights with INT16 activations and an INT8 cache on a phone. Part V follows these choices into the vendor toolchains that implement them, starting with Chapter 25 on Qualcomm's stack for Snapdragon NPUs and continuing with Chapter 26 on NVIDIA's TensorRT, TensorRT-LLM and Model Optimizer.
 
 ## Further Reading
 
@@ -361,3 +350,4 @@ For LLMs the diagnostic order of Chapter 16 keeps its structure and adds next-to
 - Lin, J., et al. (2024). *QServe: W4A8KV4 Quantization and System Co-design for Efficient LLM Serving*. arXiv:2405.04532.
 - Qualcomm. (2026). *Qualcomm AI Runtime SDK (QAIRT): QNN HTP Backend, Tools and Migration Guide*. Documentation.
 - NVIDIA. (2026). *TensorRT-LLM: Quantization*. Documentation.
+- vLLM. (2025). *INT8 W8A8*. Documentation.

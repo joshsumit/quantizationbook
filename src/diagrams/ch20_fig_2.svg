@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="198" viewBox="0 0 600 198" role="img" aria-labelledby="title description">
+  <title id="title">Figure 20.2: Two signed INT4 values packed into a word and converted to FP16 lanes.</title>
+  <desc id="description">Two signed INT4 values packed into a word and converted to FP16 lanes.</desc>
+  <rect width="600" height="198" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">signed INT4 codes: q0 = 3, q1 = −5</text>
+    <text x="20" y="44.5" xml:space="preserve">two's-complement nibbles:  0x3, 0xB</text>
+    <text x="20" y="63.0" xml:space="preserve">offset-8 codes:            u0 = 11, u1 = 3</text>
+    <text x="20" y="81.5" xml:space="preserve">packed word:               w = 0x0003000B</text>
+    <text x="20" y="100.0" xml:space="preserve">mask low nibble of each halfword:</text>
+    <text x="20" y="118.5" xml:space="preserve">  w &amp; 0x000F000F = 0x0003000B</text>
+    <text x="20" y="137.0" xml:space="preserve">insert FP16 bias:           | 0x64006400 = 0x6403640B</text>
+    <text x="20" y="155.5" xml:space="preserve">FP16 lanes (low, high):      [1035, 1027]</text>
+    <text x="20" y="174.0" xml:space="preserve">subtract 1032 from each:     [3, −5] = [u0 − 8, u1 − 8]</text>
+  </g>
+</svg>

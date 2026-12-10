@@ -8,6 +8,9 @@ This chapter quantizes that cache. It derives the cache size from the attention 
 
 Chapter 17 described attention: each token's hidden state is projected to a query, a key and a value per head, and each query scores every earlier key, normalizes the scores with softmax, and averages the earlier values with those weights. During decode, the keys and values of earlier tokens do not change. The serving engine computes them once, stores them in the KV cache, and at each new step computes only the new token's query, key and value. The cache turns a per-step cost that would grow with the square of the context into one that grows linearly, and in exchange it holds per-token state for every layer.
 
+Using Chapter 17's notation, the logits form \\(A=QK^\top/\sqrt{d_{\text{head}}}\\)
+and the attention weights are \\(P=\mathrm{softmax}(A)\\).
+
 Grouped-query attention (GQA) shrinks that state by letting several query heads share one key head and one value head. The running example has 32 query heads and 8 KV heads, so each KV head serves a group of four query heads. Multi-head attention (MHA) is the special case with one KV head per query head, and multi-query attention (MQA) the case with a single KV head. The cache stores only the KV heads, so its size depends on the KV head count, never on the query head count.
 
 ## KV-Cache Size
@@ -125,15 +128,7 @@ Per-channel keys have a cost. A channel's scale needs a group of tokens, so a ne
 
 Figure 22.1 traces the different quantization axes and the FP16 residual window.
 
-```text
- keys, one head:   tokens -->
-   channel 0   [ q q q ... q | q q q ... q | f f f f ]
-   channel 1   [ q q q ... q | q q q ... q | f f f f ]     q = 2/4-bit code
-   channel 2   [ q q q ... q | q q q ... q | f f f f ]     f = FP16 token
-               <-- 32-token scale group -->  <- FP16 residual window ->
- values: one scale per token per 32 channels; quantize outside the FP16 window
-```
-
+<img src="diagrams/ch22_fig_1.svg" alt="KIVI key and value cache layout with grouped quantization and an FP16 residual window." style="width:100%; height:auto; display:block;" />
 *Figure 22.1 — KIVI layout. Keys are quantized per channel over groups of tokens, with recent tokens held in FP16 in a residual window; values share the window and are quantized per token when they leave it.*
 
 ## Pre-RoPE and Post-RoPE Keys
@@ -222,18 +217,9 @@ def write_kv_int8(k_cache, v_cache, k_scale, v_scale, block_table,
 
 On the read path, the attention kernel walks the block table, loads each block's codes and scales into on-chip memory, dequantizes in registers, and computes the logits and the weighted sum, exactly as the fused weight kernel of Chapter 20 does for weights. The cost structure differs in one respect: weights are dequantized once per step for the whole batch, while every sequence's cache is dequantized at every step, so the conversion work grows with total context. For FP8 the conversion is a hardware cast; for INT4 and INT2 it is a few integer and FP16 operations per element. A dequantization step outside the attention kernel would write a BF16 copy of the cache and erase the saving, the Dequantization Overhead pattern again.
 
-```text
- block table (seq 0): [ 7 | 2 | 9 ]          physical pool
-                         |   |   |           +--------+--------+--------+
-                         |   |   +---------> | blk 9  | codes  | scales |
-                         |   +-------------> | blk 2  | codes  | scales |
-                         +-----------------> | blk 7  | codes  | scales |
-                                             +--------+--------+--------+
- attention: load -> dequantize -> QK^T -> softmax -> PV
-```
-
 Figure 22.2 shows the block-table lookup and the on-chip dequantization path.
 
+<img src="diagrams/ch22_fig_2.svg" alt="Paged KV cache block-table lookup followed by on-chip dequantization and attention." style="width:100%; height:auto; display:block;" />
 *Figure 22.2 — Paged KV cache with per-block scale metadata. The attention kernel dequantizes each block on chip after loading it.*
 
 ## Evaluating KV-Cache Quantization

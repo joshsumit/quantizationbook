@@ -71,7 +71,7 @@ expert. Real routing is skewed, so some experts can receive far fewer.
 
 For 512 tokens, eight experts, and top-2 routing, there are 1,024 assignments
 and a balanced average of 128 per expert. The following counts are an
-illustrative skewed route, not a model measurement:
+illustrative skewed route, not a model measurement; Table 23.1 lists them.
 
 | Expert | Routed calibration tokens |
 |---|---:|
@@ -94,6 +94,8 @@ output-aware method that depends on \\(H^{-1}\\), such as GPTQ, cannot infer
 the missing directions from this calibration sample; damping makes the
 calculation finite but does not create observations. A small calibration
 loss for the first experts therefore says nothing about the starved expert.
+Chapter 21 discusses the same rank-deficiency risk when sparse expert routing
+leaves too few calibration rows for GPTQ.
 
 Listing 23.1 verifies the rank limit without constructing the full
 4,096-by-4,096 second-moment matrix.

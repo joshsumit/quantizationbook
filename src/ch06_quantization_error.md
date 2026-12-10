@@ -15,20 +15,7 @@ The **quantization error** of a value is the difference between its reconstructi
 
 with \\(\hat r = S(q - Z)\\) as in Chapter 4. Quantization is deterministic: the same input always produces the same code and the same error. Plotted against the input, the error of a uniform quantizer is a sawtooth inside the range and a straight line outside it, as Figure 6.1 shows. Inside the range the error rises from \\(-S/2\\) to \\(+S/2\\) across each cell of the grid and jumps back at every rounding boundary. Beyond the range, where every input maps to the end code, the error grows in proportion to the distance from the grid's edge.
 
-```text
- error eps = r_hat - r
-     ^
-+S/2 |   /|  /|  /|  /|  /|  /|  /|
-     |  / | / | / | / | / | / | / |
-   0 +-/--|/--|/--|/--|/--|/--|/--|-------------------------> r
-     |/   |   |   |   |   |   |   |\
--S/2 |                             | \
-     |                             |  \   clipping: error grows
-     |<-------- rounding --------->|   \  with distance beyond r_max
-     |      |eps| <= S/2           |    \
-                                 r_max
-```
-
+<img src="diagrams/ch06_fig_1.svg" alt="Quantization error sawtooth inside the representable range and growing clipping error beyond the range." style="width:100%; height:auto; display:block;" />
 *Figure 6.1 — Quantization error as a function of the input. Inside the range, rounding error forms a sawtooth bounded by half a step. Beyond the range, clipping error grows without bound.*
 
 The error depends on where each value lies relative to the grid, so
@@ -389,15 +376,7 @@ passes on the error it receives. Layer \\(\ell+1\\) transforms the error from
 layer \\(\ell\\) along with the signal, then adds its own rounding error when
 its output is quantized. Figure 6.2 shows this propagation.
 
-```text
- layer 1:  x --[quantize: +e1]--> int matmul --[convert to 8 bits: +d1]--> y1
-                                                                               |
- layer 2:  y1 = signal + e1' + d1  --[quantize]--> matmul --[convert: +d2]--> y2
-                                                                               |
- layer 3:  y2 = signal + e1'' + d1' + d2 + ...                                 v
-           each layer transforms the errors it receives and adds its own
-```
-
+<img src="diagrams/ch06_fig_2.svg" alt="Quantization and conversion errors propagating and accumulating across three network layers." style="width:100%; height:auto; display:block;" />
 *Figure 6.2 — Error propagation across layers. Primes mark errors transformed by later layers. Each quantization point adds new error; earlier errors are carried forward, amplified or attenuated by the layers in between.*
 
 An early error passes through more downstream operators, but that alone does

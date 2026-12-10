@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="69" viewBox="0 0 600 69" role="img" aria-labelledby="title description">
+  <title id="title">Figure 21.1: GPTQ block-wise column sweep with local updates and a batched trailing-matrix update.</title>
+  <desc id="description">GPTQ block-wise column sweep with local updates and a batched trailing-matrix update.</desc>
+  <rect width="600" height="69" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> columns of W -&gt; [ done | block b (sweep columns) | remaining ... ]</text>
+    <text x="20" y="44.5" xml:space="preserve">                         ^ per-column updates     ^ one GEMM update</text>
+  </g>
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="180" viewBox="0 0 600 180" role="img" aria-labelledby="title description">
+  <title id="title">Figure 25.2: Hexagon NPU architecture showing DMA, VTCM, HMX, HVX, and scalar threads.</title>
+  <desc id="description">Hexagon NPU architecture showing DMA, VTCM, HMX, HVX, and scalar threads.</desc>
+  <rect width="600" height="180" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">            +------------------- Hexagon NPU ------------------+</text>
+    <text x="20" y="44.5" xml:space="preserve"> DDR  &lt;---&gt; |  DMA  &lt;---&gt;  VTCM (software-managed shared memory) |</text>
+    <text x="20" y="63.0" xml:space="preserve"> (LPDDR)    |                 ^            ^           ^        |</text>
+    <text x="20" y="81.5" xml:space="preserve">            |                 |            |           |        |</text>
+    <text x="20" y="100.0" xml:space="preserve">            |           HMX matrix     HVX vector   scalar      |</text>
+    <text x="20" y="118.5" xml:space="preserve">            |           (conv, GEMM)   (softmax,    threads     |</text>
+    <text x="20" y="137.0" xml:space="preserve">            |                           norms, eltwise) (control)|</text>
+    <text x="20" y="155.5" xml:space="preserve">            +---------------------------------------------------+</text>
+  </g>
+</svg>

@@ -12,43 +12,7 @@ Part IV uses one layer throughout: a Llama-style decoder layer of a 7B/8B-class 
 
 A transformer processes a sequence of tokens. Each token is first mapped to a vector of length \\(d\\) by an embedding lookup. The sequence of these vectors, a matrix of shape [tokens, 4096], is the **residual stream**. Each of the 32 layers reads the residual stream, computes an update, and adds the update back. Layers only add to the stream, so a value written into it by layer 3 is still present at layer 30 unless a later layer writes the opposite value. This additive structure matters for quantization: a large value that enters the stream early persists through every subsequent layer.
 
-```text
- residual stream h  [T, 4096]
-   |
-   +---------------------------+
-   |                           |
-   |                   RMSNorm (gamma_1)
-   |                           |  X  [T, 4096]
-   |             +-------------+-------------+
-   |          q_proj        k_proj        v_proj
-   |         [4096,4096]   [1024,4096]   [1024,4096]
-   |             |             |             |
-   |          Q [T,32x128]  K [T,8x128]   V [T,8x128]
-   |             +---- A = Q K^T / sqrt(d) (per head)
-   |                    P = softmax(A)
-   |                    O = P V  -------------+
-   |                                          |
-   |                                    o_proj [4096,4096]
-   +<------------------- add -----------------+
-   |
-   +---------------------------+
-   |                   RMSNorm (gamma_2)
-   |                           |  X  [T, 4096]
-   |                 +---------+---------+
-   |             gate_proj            up_proj
-   |           [14336,4096]        [14336,4096]
-   |                 |                   |
-   |              SiLU(.)  --- (*) ------+   elementwise product
-   |                           |  [T, 14336]
-   |                      down_proj [4096,14336]
-   +<------------------- add --+
-   |
- residual stream to next layer
-   |  (repeat 32 layers)
- final RMSNorm -> LM head [128256,4096] -> logits [128256]
-                                      -> softmax -> next-token probabilities
-```
-
+<img src="diagrams/ch17_fig_1.svg" alt="Llama-style decoder layer with attention, MLP, residual stream, and output path." style="width:100%; height:auto; display:block;" />
 *Figure 17.1 — One Llama-style decoder layer of the running example. Weight shapes are [out, in]; T is the number of tokens in the current step.*
 
 Figure 17.1 shows the two halves of one layer and the model's output path. Each half normalizes the stream, runs one or more linear layers, and adds its result back. Every linear layer computes \\(Y = XW^\top\\) with \\(W\\) shaped [out, in], the convention of Appendix C. After the final layer, a final RMSNorm feeds the language-model head (LM head), the output matrix shaped [vocabulary, hidden size]. For the running example it is [128256,4096]. On the last token, the LM head produces one score per vocabulary entry; each score is a **logit**, and the next-token softmax converts the logits \\(z\\) to probabilities \\(\mathrm{softmax}(z)_i = e^{z_i}/\sum_j e^{z_j}\\). The seven weight matrices hold 218,103,808 parameters per layer, so the 32 layers hold about 6.98 billion; the embedding and output matrices add about 1.05 billion, giving the "8B" of the model name.
@@ -75,7 +39,7 @@ The statistics \\(\mu\\) and \\(\sigma\\) are computed **per token, across the c
 y_j = \gamma_j \, \frac{x_j}{\sqrt{\frac{1}{d}\sum_k x_k^2 + \epsilon}} .
 \\]
 
-Here \\(y = \mathrm{RMSNorm}(x)\\). It is cheaper (one reduction per token in place of two) and has the same axis behaviour: per-token statistics, per-channel gain. For quantization the important facts are the two that both norms share. First, the output \\(X\\) of the norm is the input to the next linear layers, so it is the tensor that the activation quantizer sees. Second, \\(\gamma\\) is a per-channel multiplier applied immediately before that quantizer, which makes it a convenient place to fold per-channel scale factors, as Chapter 18 does.
+Here \\(y = \mathrm{RMSNorm}(x)\\). It is cheaper (one reduction per token in place of two) and has the same axis behavior: per-token statistics, per-channel gain. For quantization the important facts are the two that both norms share. First, the output \\(X\\) of the norm is the input to the next linear layers, so it is the tensor that the activation quantizer sees. Second, \\(\gamma\\) is a per-channel multiplier applied immediately before that quantizer, which makes it a convenient place to fold per-channel scale factors, as Chapter 18 does.
 
 ### Attention
 
@@ -197,7 +161,8 @@ Running `python3 code/ch17/outlier_probe.py` builds a scaled-down synthetic deco
 
 Chapter 3 established the range–resolution trade-off, Chapter 6 measured its error, and Chapter 16 named the result Resolution Collapse: one large value widens the range and leaves few codes for the typical values. That arithmetic is the same for a transformer. What is new is the shape of the outliers, and the shape decides which granularity from Chapter 5 can help.
 
-Consider a slice of \\(X\\), the input to q_proj, with four tokens and three channels. Channels a and b are ordinary. Channel o is an outlier channel, and token 0 (the first token) carries a massive activation in it. The values are illustrative; the pattern matches what Listing 17.1 reports on real models.
+Consider a slice of \\(X\\), the input to q_proj, with four tokens and three channels. Channels a and b are ordinary. Channel o is an outlier channel, and token 0 (the first token) carries a large activation in it. The values are illustrative; the pattern matches what Listing 17.1 reports on real models.
+Table 17.1 gives the values used in the quantization comparison.
 
 | Token | \\(x_a\\) | \\(x_b\\) | \\(x_o\\) |
 |---|---|---|---|
@@ -205,6 +170,7 @@ Consider a slice of \\(X\\), the input to q_proj, with four tokens and three cha
 | t1 | 0.8 | −1.1 | 18.0 |
 | t2 | −0.4 | 1.6 | 41.0 |
 | t3 | 1.2 | 0.2 | 2.5 |
+*Table 17.1 — Illustrative four-token activation slice with one outlier channel.*
 
 Quantize the slice to symmetric INT8 with absmax scaling (\\(S = \max\lvert x\rvert / 127\\)) at three granularities. Per-tensor uses one scale, \\(S = 62/127 = 0.488\\). Per-token uses one scale per row: \\(S = 0.488, 0.142, 0.323, 0.0197\\) for t0 to t3. Per-channel uses one scale per column: \\(S = 0.00945, 0.0126, 0.488\\) for a, b and o. The table gives the INT8 code and the absolute reconstruction error \\(\lvert \hat r - r\rvert\\) of each value.
 

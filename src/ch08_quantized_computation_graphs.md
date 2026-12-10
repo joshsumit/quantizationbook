@@ -69,22 +69,7 @@ print(q, dequantize_linear(q, 7.4 / 255, 79))    # [0 79 207 255]
 
 Figure 8.1 shows Linear1 → ReLU of the running block in both forms. The QDQ form keeps `Gemm` and `Relu` as float operators. The weight and the INT32 bias are stored as integers and reach the `Gemm` through DQ nodes, and the bias DQ uses the accumulator scale from Chapter 7.
 
-```text
-QDQ form (ONNX)                                QOperator form (TFLite)
-
-x_q (UINT8) --DQ(0.0290196, 79)--+              x_q, w_q, b_q
-w_q (INT8)  --DQ(S_w1[n], 0, axis=0)--+              |
-b_q (INT32) --DQ(S_x*S_w1[n], 0)--+   |         FULLY_CONNECTED
-                                  v   v           inputs carry (S, Z) on tensors
-                               Gemm (float)       fused_activation = RELU
-                                  |                     |
-                               Relu (float)       h_q (S = 0.0891, Z = 0)
-                                  |
-                               Q(0.0891, 0)
-                                  |
-                               h_q (UINT8)
-```
-
+<img src="diagrams/ch08_fig_1.svg" alt="Side-by-side QDQ and QOperator graphs for a Linear1 and ReLU block." style="width:100%; height:auto; display:block;" />
 *Figure 8.1 — Linear1 → ReLU in QDQ form (left) and QOperator form (right). The parameters are identical; the QDQ form expresses the kernel as a pattern, and the QOperator form names it directly. TFLite uses INT8 activations; the UINT8 input is kept here so both sides use the running example's parameters.*
 
 Listing 8.2 builds the QDQ form of Figure 8.1 with the ONNX helper API. The
@@ -247,20 +232,7 @@ axis 0, and the scale list has one entry for each output channel. The storage
 range may also be restricted, as in `i8<-127:127>`. Figure 8.2 uses these
 fields on small tensors; its values illustrate the encoding.
 
-```text
-// u8 storage, f32 expressed values, scale 0.029, zero-point 79
-tensor<?x512x!quant.uniform<u8:f32, 0.029:79>>
-
-// i8 storage in [-127, 127], per-axis on dimension 0, zero-points = 0
-tensor<2x3x!quant.uniform<i8<-127:127>:f32:0, {0.0082, 0.0046}>>
-
-// u8 storage, scale 0.0891, omitted zero-point = 0
-tensor<?x256x!quant.uniform<u8:f32, 0.0891>>
-
-// After scast, i8 is a signless eight-bit storage type
-tensor<?x256xi8>
-```
-
+<img src="diagrams/ch08_fig_2.svg" alt="Four MLIR quantized tensor type examples showing storage, expressed, scale, zero-point, and axis information." style="width:100%; height:auto; display:block;" />
 *Figure 8.2 — Quantized tensor types in the MLIR `quant` dialect. MLIR
 integer types such as `i8` are signless: after `scast`, the type names eight
 raw bits, while the quantized type supplies their signed interpretation.*
@@ -325,12 +297,7 @@ each GEMM. B0 and B3 sit at the edges of the quantized region and run once
 per block input and output. Inside a larger quantized model, B0 and B3
 disappear because neighboring layers already produce and consume codes.
 
-```text
-x_f --B0--> x (u8) --Linear1--> A1 (i32) --B1: requant + ReLU--> h (u8)
-                                                                           |
-y_f <--B3: dequantize-- y (i8) <--B2: requant-- A2 (i32) <--Linear2--------+
-```
-
+<img src="diagrams/ch08_fig_3.svg" alt="The four quantization boundaries around two GEMMs in the running block." style="width:100%; height:auto; display:block;" />
 *Figure 8.3 — Boundaries in the running block. B1 and B2 are requantizations from an INT32 accumulator; B0 and B3 are the edges of the quantized region.*
 
 Three details of this walkthrough recur in later chapters. First, ReLU costs nothing. The hidden activation has \\(Z_h = 0 = q_{\min}\\), so the clamp that B1 performs anyway already implements ReLU, and the ReLU operator disappears into the boundary. The choice of the hidden domain made ReLU scale-preserving. Second, Linear2 has no activation zero-point correction. Because \\(Z_h = 0\\), the weight-sum term of Chapter 7 is zero, and Linear2's bias needs no fold. Linear1 needs the fold because \\(Z_x = 79\\). Third, every boundary sits immediately after a GEMM, where the accumulator is still in registers. Chapter 10 exploits that position to perform the conversion inside the GEMM kernel.

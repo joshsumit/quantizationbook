@@ -27,24 +27,7 @@ Training takes days to months; PTQ takes minutes for a CNN to an hour or two
 for a large language model on one machine; deployment uses the fixed constants
 indefinitely (Figure 13.1).
 
-```text
-TRAINING          POST-TRAINING QUANTIZATION          DEPLOYMENT
-(days to months)  (minutes to hours, one machine)     (ongoing)
-
-trained FP32 ---> 1 eval mode
-model             2 fuse, fold BN ............ fixes the boundary set
-                  3 cross-layer equalization (optional)
-                  4 insert observers
-                  5 calibrate: 100-1000 unlabeled samples
-                  6 freeze (S, Z) per boundary
-                  7 quantize weights: RTN or AdaRound,
-                    then bias correction
-                  8 convert: INT32 bias, multipliers M and
-                    shifts n, integer kernels                ---> INT8 weights
-                  9 validate on held-out labels              constant (S, Z)
-                                                                  integer graph
-```
-
+<img src="diagrams/ch13_fig_1.svg" alt="PTQ timeline from training through calibration, conversion, and deployment." style="width:100%; height:auto; display:block;" />
 *Figure 13.1 — The PTQ pipeline as a timeline. Observers exist only during steps 4–6; conversion removes them and keeps their constants.*
 
 PyTorch 2 Export (PT2E) captures the model as an **ATen graph**, a graph of

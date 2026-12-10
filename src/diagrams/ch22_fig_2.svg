@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="611" height="161" viewBox="0 0 611 161" role="img" aria-labelledby="title description">
+  <title id="title">Figure 22.2: Paged KV cache block-table lookup followed by on-chip dequantization and attention.</title>
+  <desc id="description">Paged KV cache block-table lookup followed by on-chip dequantization and attention.</desc>
+  <rect width="611" height="161" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> block table (seq 0): [ 7 | 2 | 9 ]          physical pool</text>
+    <text x="20" y="44.5" xml:space="preserve">                         |   |   |           +--------+--------+--------+</text>
+    <text x="20" y="63.0" xml:space="preserve">                         |   |   +---------&gt; | blk 9  | codes  | scales |</text>
+    <text x="20" y="81.5" xml:space="preserve">                         |   +-------------&gt; | blk 2  | codes  | scales |</text>
+    <text x="20" y="100.0" xml:space="preserve">                         +-----------------&gt; | blk 7  | codes  | scales |</text>
+    <text x="20" y="118.5" xml:space="preserve">                                             +--------+--------+--------+</text>
+    <text x="20" y="137.0" xml:space="preserve"> attention: load -&gt; dequantize -&gt; QK^T -&gt; softmax -&gt; PV</text>
+  </g>
+</svg>

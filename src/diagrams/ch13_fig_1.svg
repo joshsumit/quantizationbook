@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="658" height="309" viewBox="0 0 658 309" role="img" aria-labelledby="title description">
+  <title id="title">Figure 13.1: PTQ timeline from training through calibration, conversion, and deployment.</title>
+  <desc id="description">PTQ timeline from training through calibration, conversion, and deployment.</desc>
+  <rect width="658" height="309" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">TRAINING          POST-TRAINING QUANTIZATION          DEPLOYMENT</text>
+    <text x="20" y="44.5" xml:space="preserve">(days to months)  (minutes to hours, one machine)     (ongoing)</text>
+    <text x="20" y="81.5" xml:space="preserve">trained FP32 ---&gt; 1 eval mode</text>
+    <text x="20" y="100.0" xml:space="preserve">model             2 fuse, fold BN ............ fixes the boundary set</text>
+    <text x="20" y="118.5" xml:space="preserve">                  3 cross-layer equalization (optional)</text>
+    <text x="20" y="137.0" xml:space="preserve">                  4 insert observers</text>
+    <text x="20" y="155.5" xml:space="preserve">                  5 calibrate: 100-1000 unlabeled samples</text>
+    <text x="20" y="174.0" xml:space="preserve">                  6 freeze (S, Z) per boundary</text>
+    <text x="20" y="192.5" xml:space="preserve">                  7 quantize weights: RTN or AdaRound,</text>
+    <text x="20" y="211.0" xml:space="preserve">                    then bias correction</text>
+    <text x="20" y="229.5" xml:space="preserve">                  8 convert: INT32 bias, multipliers M and</text>
+    <text x="20" y="248.0" xml:space="preserve">                    shifts n, integer kernels                ---&gt; INT8 weights</text>
+    <text x="20" y="266.5" xml:space="preserve">                  9 validate on held-out labels              constant (S, Z)</text>
+    <text x="20" y="285.0" xml:space="preserve">                                                                  integer graph</text>
+  </g>
+</svg>

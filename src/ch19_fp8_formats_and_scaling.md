@@ -70,15 +70,7 @@ Table 19.2 lists the local spacing. Inside a binade the spacing is uniform; acro
 
 Figure 19.1 visualizes the denser low-magnitude code spacing of scaled E4M3 against INT8.
 
-```text
- INT8, absmax 3.5, step 0.0276 (uniform)
- |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
- E4M3, scale 1/128, max 3.5 (8 points per binade: steps 0.25, 0.125, 0.0625, ...)
- ||||||||||||| ||| ||| |  |  | | |  |  | |    |    |    |    |    |    |
- +---------+---------+---------+---------+---------+---------+---------+
- 0        0.5       1.0       1.5       2.0       2.5       3.0       3.5
-```
-
+<img src="diagrams/ch19_fig_1.svg" alt="Uniform INT8 code positions compared with scaled E4M3 positions across the range." style="width:100%; height:auto; display:block;" />
 *Figure 19.1 — Code positions of INT8 and E4M3 scaled so 448 maps to 3.5 (scale \\(3.5/448=1/128\\)); one character per 0.05. E4M3 is denser below 0.5 (95 positive codes lie below 0.25 and merge into the solid bar) and sparser above 2.*
 
 Listing 19.1 decodes and encodes E4M3FN at the bit level. The encoder rounds to nearest with ties to even and either saturates at ±448 or follows the OCP non-saturating rule, under which any value that rounds beyond 448 becomes NaN. It agrees bit for bit with PyTorch's `float8_e4m3fn` conversion on every value up to 464, including all grid points and all midpoints between them.
@@ -279,7 +271,7 @@ Conversion behavior belongs to the library or instruction. PyTorch's `.to(torch.
 
 ### Round-to-Nearest and Stochastic Rounding
 
-Casts to FP8 round to nearest with ties to even, the IEEE default from Chapter 2. For inference that is correct: it minimises the error of each value. For training, round-to-nearest has a bias problem at low precision. A weight update or gradient contribution smaller than half a step is rounded away every time, no matter how often it recurs, so small but consistent signals vanish. **Stochastic rounding** rounds up with probability equal to the fractional distance to the upper neighbour, so the expected value of the rounded number equals the input exactly. Over many steps the small contributions accumulate correctly on average. Stochastic rounding costs a random number per element and adds variance, so it is used where bias matters most: gradient casts in FP8 and FP4 training (NVFP4 training recipes apply it to gradients) and low-precision optimizer states. Forward-pass activations and weights use round-to-nearest.
+Casts to FP8 round to nearest with ties to even, the IEEE default from Chapter 2. For inference that is correct: it minimizes the error of each value. For training, round-to-nearest has a bias problem at low precision. A weight update or gradient contribution smaller than half a step is rounded away every time, no matter how often it recurs, so small but consistent signals vanish. **Stochastic rounding** rounds up with probability equal to the fractional distance to the upper neighbor, so the expected value of the rounded number equals the input exactly. Over many steps the small contributions accumulate correctly on average. Stochastic rounding costs a random number per element and adds variance, so it is used where bias matters most: gradient casts in FP8 and FP4 training (NVFP4 training recipes apply it to gradients) and low-precision optimizer states. Forward-pass activations and weights use round-to-nearest.
 
 ## FP8 in Inference
 

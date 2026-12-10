@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="658" height="309" viewBox="0 0 658 309" role="img" aria-labelledby="title description">
+  <title id="title">Figure 5.1: Per-tensor, per-channel, per-token, per-group, and per-block scale granularities for weights and activations.</title>
+  <desc id="description">Per-tensor, per-channel, per-token, per-group, and per-block scale granularities for weights and activations.</desc>
+  <rect width="658" height="309" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> weights W [out, in]                       activations X [tokens, in]</text>
+    <text x="20" y="63.0" xml:space="preserve"> per-tensor       per-channel (axis 0)     per-tensor        per-token (axis 0)</text>
+    <text x="20" y="81.5" xml:space="preserve"> +-----------+    +-----------+  S_0       +-----------+     +-----------+  S_0</text>
+    <text x="20" y="100.0" xml:space="preserve"> |           |    |-----------|  S_1       |           |     |-----------|  S_1</text>
+    <text x="20" y="118.5" xml:space="preserve"> |     S     |    |-----------|  S_2       |     S     |     |-----------|  S_2</text>
+    <text x="20" y="137.0" xml:space="preserve"> |           |    |-----------|  ...       |           |     |-----------|  ...</text>
+    <text x="20" y="155.5" xml:space="preserve"> +-----------+    +-----------+            +-----------+     +-----------+</text>
+    <text x="20" y="192.5" xml:space="preserve"> per-group, g columns per group            per-block, b x b tiles</text>
+    <text x="20" y="211.0" xml:space="preserve"> +---+---+---+---+                          +------+------+</text>
+    <text x="20" y="229.5" xml:space="preserve"> |S00|S01|S02|S03|  each row split along    | S_00 | S_01 |</text>
+    <text x="20" y="248.0" xml:space="preserve"> |S10|S11|S12|S13|  "in" into groups of g   +------+------+</text>
+    <text x="20" y="266.5" xml:space="preserve"> |S20|S21|S22|S23|                          | S_10 | S_11 |</text>
+    <text x="20" y="285.0" xml:space="preserve"> +---+---+---+---+                          +------+------+</text>
+  </g>
+</svg>

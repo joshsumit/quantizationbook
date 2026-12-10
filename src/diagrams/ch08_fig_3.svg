@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="634" height="87" viewBox="0 0 634 87" role="img" aria-labelledby="title description">
+  <title id="title">Figure 8.3: The four quantization boundaries around two GEMMs in the running block.</title>
+  <desc id="description">The four quantization boundaries around two GEMMs in the running block.</desc>
+  <rect width="634" height="87" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">x_f --B0--&gt; x (u8) --Linear1--&gt; A1 (i32) --B1: requant + ReLU--&gt; h (u8)</text>
+    <text x="20" y="44.5" xml:space="preserve">                                                                           |</text>
+    <text x="20" y="63.0" xml:space="preserve">y_f &lt;--B3: dequantize-- y (i8) &lt;--B2: requant-- A2 (i32) &lt;--Linear2--------+</text>
+  </g>
+</svg>

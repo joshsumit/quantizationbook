@@ -54,7 +54,7 @@ Diagnose in a fixed order. The early steps are cheap and decisive, and each one 
    `qdq_loss_debug` or TensorRT Polygraphy's layer comparison; compiled
    engines may expose only selected outputs. Check for implementation bugs
    and overflow before interpreting quantization error.
-4. **Localise with per-layer SQNR.** Diff each layer's output between the float model and the simulated model.
+4. **Localize with per-layer SQNR.** Diff each layer's output between the float model and the simulated model.
 5. **Bisect by block** where per-layer outputs are unavailable or where errors interact.
 6. **Classify the mechanism** at the localized layers from their statistics.
 7. **Check the data** when the model degrades in production only.
@@ -62,36 +62,7 @@ Diagnose in a fixed order. The early steps are cheap and decisive, and each one 
 
 Figure 16.1 condenses the order into a decision tree from symptom to pattern.
 
-```text
-Quantized model misses its target
-|
-+-- Slower than expected? ---> profile kernels (step 2)
-|     +-- float kernels between INT8 kernels ............. Silent Fallback
-|     +-- separate conv / BN / activation, extra Q-DQ .... Fusion Loss
-|     +-- low-bit weights slow at large batch .......... Dequantization Overhead
-|
-+-- Less accurate?
-      |
-      +-- only on production traffic (step 7) ............ Calibration Drift
-      |
-      +-- simulated model accurate, deployed model not (steps 2-3)
-      |     +-- constant offsets, sign flips, wrong rows ... implementation bug
-      |     +-- rare, very large, input-dependent errors ... Numerical Overflow
-      |     +-- frozen scales fit a different graph ........ Graph Mismatch
-      |
-      +-- simulated model also inaccurate (steps 4-6)
-            per-layer SQNR and bisection, then at the worst layers:
-            +-- saturation far above nominal ............... Tail Clipping
-            +-- outlier ratio > 10, few codes in use ....... Resolution Collapse
-            +-- code blocks unused, no single outlier .... Distribution Mismatch
-            +-- SQNR near S^2/12, no saturation ............ Rounding Noise
-            +-- SQNR falls with depth ..... Cumulative Rounding Noise
-            +-- SQNR drops at adds and concats .......... Merge Scale Mismatch
-            then the sensitivity profile (step 8):
-            +-- a few layers dominate ................ Concentrated Sensitivity
-            +-- loss spread across layers .................. Broad Sensitivity
-```
-
+<img src="diagrams/ch16_fig_1.svg" alt="Decision tree for diagnosing model accuracy and performance failures." style="width:100%; height:auto; display:block;" />
 *Figure 16.1 — Diagnostic decision tree. Each leaf is a pattern from the taxonomy or an implementation bug; the step numbers refer to the diagnostic order.*
 
 ## Step 1: Establish a Trustworthy Comparison
@@ -102,61 +73,61 @@ The three-way comparison splits the error into two parts. The gap between the fl
 
 ## Measuring Accuracy Reliably
 
-Accuracy is an estimate from a finite sample. For \(n\) independent labeled
-items and measured accuracy \(\hat p\), its binomial standard error is
-\(\mathrm{SE}(\hat p)=\sqrt{\hat p(1-\hat p)/n}\). At 76.0% accuracy on
+Accuracy is an estimate from a finite sample. For \\(n\\) independent labeled
+items and measured accuracy \\(\\hat p\\), its binomial standard error is
+\\(\\mathrm{SE}(\\hat p)=\\sqrt{\\hat p(1-\\hat p)/n}\\). At 76.0% accuracy on
 50,000 items, this gives 0.19 percentage points; a normal-approximation 95%
 interval has a half-width of 0.37 points. This interval describes uncertainty
 in one model's accuracy, not the uncertainty of the difference between two
 models.
 
 Compare models on the same examples and retain each paired outcome. Let
-\(D_i=1\) when the reference is correct and the quantized model is wrong,
-\(D_i=-1\) for the reverse, and \(D_i=0\) when both have the same correctness.
+\\(D_i=1\\) when the reference is correct and the quantized model is wrong,
+\\(D_i=-1\\) for the reverse, and \\(D_i=0\\) when both have the same correctness.
 The estimated reference-minus-quantized accuracy difference is
-\(\hat\Delta=\bar D\). If \(f\) is the fraction of examples on which
-correctness differs, then \(E[D^2]=f\) and
-\(\mathrm{Var}(D)=f-\Delta^2\); a plug-in standard error is
-\(\sqrt{(f-\hat\Delta^2)/n}\). This paired estimate uses the examples on
+\\(\\hat\\Delta=\\bar D\\). If \\(f\\) is the fraction of examples on which
+correctness differs, then \\(E[D^2]=f\\) and
+\\(\\mathrm{Var}(D)=f-\\Delta^2\\); a plug-in standard error is
+\\(\\sqrt{(f-\\hat\\Delta^2)/n}\\). This paired estimate uses the examples on
 which correctness changes, so it can be much smaller than the uncertainty
 from treating the two accuracies as independent.
 
 Listing 16.2 computes prediction flip rate and the exact two-sided McNemar
-test. McNemar's test uses only discordant correctness outcomes: if \(b\)
-examples change from correct to wrong and \(c\) change from wrong to correct,
-the exact null distribution is \(b\sim\mathrm{Binomial}(b+c, 1/2)\). The
+test. McNemar's test uses only discordant correctness outcomes: if \\(b\\)
+examples change from correct to wrong and \\(c\\) change from wrong to correct,
+the exact null distribution is \\(b\\sim\\mathrm{Binomial}(b+c, 1/2)\\). The
 bootstrap routine in the full code resamples paired item indices and computes
-a percentile interval for \(\Delta\); resampling the two models independently
+a percentile interval for \\(\\Delta\\); resampling the two models independently
 would discard the pairing. In the illustrative 50,000-item run, the models
-score 76.0% and 75.6%, with \(b=600\), \(c=400\), a paired standard error of
+score 76.0% and 75.6%, with \\(b=600\\), \\(c=400\\), a paired standard error of
 0.063 points, and a paired-bootstrap 95% interval of [0.270, 0.526] points
-for the drop. The exact McNemar \(p\)-value is \(2.7\times10^{-10}\). A
-1,000-item paired subset has \(b=12\), \(c=8\), and \(p=0.50\): it cannot
+for the drop. The exact McNemar \\(p\\)-value is \\(2.7\\times10^{-10}\\). A
+1,000-item paired subset has \\(b=12\\), \\(c=8\\), and \\(p=0.50\\): it cannot
 resolve the same small difference.
 
 The **prediction flip rate** is the fraction of items for which the predicted
 label changes, whether or not correctness changes. It detects behavior
 changes hidden by aggregate accuracy; for generated text, answer flips and
 output-distribution distances such as KL divergence can add useful signals.
-It is distinct from the correctness-discordance fraction \(f\) used
+It is distinct from the correctness-discordance fraction \\(f\\) used
 in the paired standard error and sample-size formula. Do not treat a small
 accuracy difference as evidence of equivalence until the paired interval is
 narrow enough for the decision being made.
 
-For a target difference \(\delta\), estimated correctness discordance \(f\),
-two-sided false-positive rate \(\alpha\), and power \(1-\beta\), the normal
+For a target difference \\(\\delta\\), estimated correctness discordance \\(f\\),
+two-sided false-positive rate \\(\\alpha\\), and power \\(1-\\beta\\), the normal
 approximation gives
-\[
-n \approx \frac{(z_{1-\alpha/2}+z_{1-\beta})^2(f-\delta^2)}{\delta^2}.
-\]
-At \(\alpha=0.05\), 80% power, and a pilot discordance rate of 2%, resolving
+\\[
+n \\approx \\frac{(z_{1-\\alpha/2}+z_{1-\\beta})^2(f-\\delta^2)}{\\delta^2}.
+\\]
+At \\(\\alpha=0.05\\), 80% power, and a pilot discordance rate of 2%, resolving
 0.1, 0.2, and 0.5 percentage points requires about 156,970, 39,237, and
 6,272 paired examples, respectively. These are planning estimates, not
 guarantees: they assume representative independent items and a stable
 discordance rate. Clustered examples require resampling at the user or
 conversation level. Per-layer sweeps create many comparisons; use them to
 localize a mechanism, then confirm a selected change on held-out examples
-rather than treating the smallest layer \(p\)-value as a discovery.
+rather than treating the smallest layer \\(p\\)-value as a discovery.
 
 ```python
 import numpy as np
@@ -234,7 +205,7 @@ If the simulated model is accurate and the deployed model is not, compare them l
 
 **Numerical Overflow** produces rare, very large errors. Chapter 7 showed that an INT32 accumulator holds 65,793 worst-case UINT8 × INT8 products, so INT32 overflow is rare in practice; the overflows that occur are in narrower intermediates. The `vpmaddubsw` INT16 pair sums of Chapter 11 saturate with full-range UINT8 activations, INT16 accumulators on some DSPs and NPUs overflow on long dot products, and FP16 intermediates in mixed kernels overflow to infinity beyond 65,504. Integer intermediates can wrap or saturate silently and produce a wrong finite value; floating-point overflow produces infinity, which then spreads as NaN. The signature is a handful of elements with enormous error on specific inputs, often those with long reductions or extreme activations, which shrinks or disappears when the input is scaled down. Confirm by recomputing the suspect layer with a 64-bit integer reference.
 
-## Step 4: Localise with Per-Layer SQNR
+## Step 4: Localize with Per-Layer SQNR
 
 Once the implementation is trustworthy, the remaining error is quantization error, and the next task is to find where it enters. **Per-layer SQNR diffing** runs the float model and the simulated model on the same inputs, captures each layer's output in both, and computes the SQNR (Chapter 6) and cosine similarity of every pair. Listing 16.1 implements the capture with forward hooks.
 
@@ -326,7 +297,7 @@ def bisect_blocks(blocks, quantize_only, evaluate, baseline, tol):
 *Listing 16.3 — Bisection by block on the end-to-end metric. Full code: `code/ch16/bisect_blocks.py`.*
 
 Bisection needs at most two evaluations per halving. Since
-\(\log_2 32=5\), 32 blocks take at most \(2\times5=10\) evaluations. It
+\\(\\log_2 32=5\\), 32 blocks take at most \\(2\\times5=10\\) evaluations. It
 reports one failing region and tests the first half first;
 after fixing that region, rerun the search because another failure may remain.
 If both halves pass alone, the search stops at their parent range, which
@@ -418,7 +389,7 @@ The script applies the inverse of the planted channel imbalance: divide row
 0 of `fc5`'s weights and bias by 100, then multiply column 0 of `fc6`'s
 weights by 100. A positive scale commutes with the intervening ReLU, so the
 real-valued function is unchanged; the maximum observed FP32 output change
-is \(1.67\times10^{-6}\). Recalibration reduces the `fc6` scale to 0.0571,
+is \\(1.67\\times10^{-6}\\). Recalibration reduces the `fc6` scale to 0.0571,
 raises its isolated SQNR from 1.9 to 34.0 dB, and raises final accumulated
 SQNR from 2.9 to 25.2 dB. The changed boundary ranges and the recovered
 profile confirm the diagnosis and remedy. This synthetic model has no labels,

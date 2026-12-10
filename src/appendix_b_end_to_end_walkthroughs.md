@@ -11,7 +11,8 @@ The first walkthrough takes a small classifier through the full INT8 post-traini
 The model is the kind of small classifier head that sits at the end of a CNN feature extractor: three linear layers, the first two followed by batch normalization (BN) and ReLU. It reads four input features and produces two logits.
 
 ```text
- Linear1 (4 -> 8) -> BN1 -> ReLU -> Linear2 (8 -> 8) -> BN2 -> ReLU -> Linear3 (8 -> 2) -> logits
+ Linear1 (4 -> 8) -> BN1 -> ReLU -> Linear2 (8 -> 8)
+     -> BN2 -> ReLU -> Linear3 (8 -> 2) -> logits
 ```
 
 Every layer computes \\(Y = XW^\top + b\\) with \\(W\\) stored as [out, in] (Appendix C). The float model holds 130 weights and biases plus 64 BN parameters (\\(\gamma\\), \\(\beta\\), running mean and running variance for 16 channels). The input features are preprocessed sensor readings clipped to [-2.3, 5.1], the Part I range, so the input boundary reproduces the parameters of Chapter 4. The data sets are synthetic: 64 calibration inputs, and 2000 held-out evaluation inputs that the calibration never sees. The deployment target uses the Part II contract of Chapter 7: UINT8 activations, INT8 symmetric per-channel weights with the restricted range [-127, 127], INT32 accumulators and INT32 biases.
@@ -32,29 +33,10 @@ The folded model matches the original to \\(3 \times 10^{-15}\\) on all 2000 eva
 
 With ReLU fused into the requantization clamp (Chapter 9) and BN folded away, the deployed graph has four quantization points: the input quantization and three requantization boundaries, B1 after Linear1, B2 after Linear2 and B3 at the logits. Figure B.1 shows the domains.
 
-```text
- x    FP32 [B, 4] --quantize--> UINT8   S = 0.0290196, Z = 79
- |
- Linear1 (BN1 folded)   W1: INT8 [8, 4], one scale per row; bias INT32 with Z_x folded in
- |    INT32 accumulator, scale S_x * S_w1[n]
- B1   requantize: M[n], shift[n]; clamp [0, 255] is the ReLU
- |
- h1   UINT8 [B, 8]   S = 0.0152799, Z = 0
- |
- Linear2 (BN2 folded)   W2: INT8 [8, 8], one scale per row; bias INT32
- B2   requantize; clamp [0, 255] is the ReLU
- |
- h2   UINT8 [B, 8]   S = 0.0157612, Z = 0
- |
- Linear3                W3: INT8 [2, 8], one scale per row; bias INT32
- B3   requantize; clamp [-128, 127]
- |
- y    INT8 [B, 2]    S = 0.0205968, Z = 110  --dequantize--> logits
-```
-
+<img src="diagrams/appB_fig_1.svg" alt="The deployed classifier graph with UINT8 and INT8 tensors, INT32 accumulators, requantization boundaries, and dequantized logits." style="width:100%; height:auto; display:block;" />
 *Figure B.1 — The deployed classifier. Every tensor carries its type, scale and zero-point; BN has been folded and ReLU has become a clamp bound.*
 
-A MinMax observer (Chapter 12) at each point records the extremes over the 64 calibration inputs, and the formulas of Chapter 4 turn each range into a scale and a zero-point. For an unsigned format, \\(S = (r_{\max} - r_{\min})/255\\) and \\(Z = \mathrm{round}(-r_{\min}/S)\\); for INT8, \\(Z = \mathrm{round}(-128 - r_{\min}/S)\\).
+A MinMax observer (Chapter 12) at each point records the extremes over the 64 calibration inputs, and the formulas of Chapter 4 turn each range into a scale and a zero-point. For an unsigned format, \\(S = (r_{\max} - r_{\min})/255\\) and \\(Z = \mathrm{round}(-r_{\min}/S)\\); for INT8, \\(Z = \mathrm{round}(-128 - r_{\min}/S)\\). Table B.1 records the resulting domains.
 
 | Point | Observed range | Type | \\(S\\) | \\(Z\\) | Grid covers |
 |---|---|---|---|---|---|
@@ -62,6 +44,8 @@ A MinMax observer (Chapter 12) at each point records the extremes over the 64 ca
 | \\(h_1\\) (B1) | [0, 3.8964] | UINT8 | 0.0152799 | 0 | [0, 3.8964] |
 | \\(h_2\\) (B2) | [0, 4.0191] | UINT8 | 0.0157612 | 0 | [0, 4.0191] |
 | \\(y\\) (B3) | [-4.9052, 0.3470] | INT8 | 0.0205968 | 110 | [-4.9020, 0.3501] |
+
+*Table B.1 — Calibrated activation domains in the classifier walkthrough.*
 
 The two hidden tensors follow ReLU, so their ranges start at zero and their zero-points are 0, which spends every code on the values that occur. The input and the logits take both signs and need nonzero zero-points. The logit zero-point is \\(\mathrm{round}(-128 + 4.905168/0.0205968) = \mathrm{round}(110.15) = 110\\). The input grid is the Part I grid exactly: zero is code 79, and the grid ends half a step beyond each observed extreme because \\(Z\\) was rounded.
 
@@ -102,16 +86,20 @@ Listing B.1 prepares the constants of one folded layer (Steps 3 to 5), and Listi
 ```python
 import numpy as np
 
+
 def prepare_layer(W, b, s_in, z_in, s_out):
-    """INT8 per-channel weights, INT32 folded bias and per-channel (M, shift)."""
-    s_w = np.abs(W).max(axis=1) / 127.0                          # one scale per row
+    """INT8 weights, INT32 folded bias and per-channel (M, shift)."""
+    s_w = np.abs(W).max(axis=1) / 127.0  # one scale per row
     qW = np.clip(np.round(W / s_w[:, None]), -127, 127).astype(np.int8)
-    s_acc = s_in * s_w                                           # accumulator scale
-    b_q = np.round(b / s_acc).astype(np.int64)                   # INT32 bias
-    b_fold = b_q - z_in * qW.astype(np.int64).sum(axis=1)        # input zero-point term
+    s_acc = s_in * s_w  # accumulator scale
+    b_q = np.round(b / s_acc).astype(np.int64)  # INT32 bias
+    b_fold = b_q - z_in * qW.astype(np.int64).sum(
+        axis=1
+    )  # input zero-point term
     assert np.all(np.abs(b_fold) < 2**31)
-    table = [quantize_multiplier(m) for m in s_acc / s_out]      # Listing 9.1
+    table = [quantize_multiplier(m) for m in s_acc / s_out]  # Listing 9.1
     return qW, b_fold, table
+
 
 qW1, bf1, T1 = prepare_layer(W1_fold, b1_fold, S_x, Z_x, S_h1)
 qW2, bf2, T2 = prepare_layer(W2_fold, b2_fold, S_h1, 0, S_h2)
@@ -122,16 +110,21 @@ qW3, bf3, T3 = prepare_layer(W3, b3, S_h2, 0, S_y)
 
 ```python
 def requant(acc, table, z_out, lo, hi):
-    """Per-channel fixed-point rescale (NumPy port of Listing 9.2), zero-point, clamp."""
+    """Per-channel fixed-point rescale, zero-point, and clamp."""
     cols = [mbqm(acc[:, n], M, shift) for n, (M, shift) in enumerate(table)]
     return np.clip(np.stack(cols, axis=1) + z_out, lo, hi)
 
+
 def int8_classifier(x):
-    qx = np.clip(np.round(x / S_x) + Z_x, 0, 255).astype(np.int64)  # UINT8 input
-    qh1 = requant(qx @ qW1.T.astype(np.int64) + bf1, T1, 0, 0, 255)       # B1, ReLU
-    qh2 = requant(qh1 @ qW2.T.astype(np.int64) + bf2, T2, 0, 0, 255)      # B2, ReLU
-    qy = requant(qh2 @ qW3.T.astype(np.int64) + bf3, T3, Z_y, -128, 127)  # B3, INT8
-    return S_y * (qy - Z_y)                                         # logits
+    qx = np.clip(np.round(x / S_x) + Z_x, 0, 255).astype(
+        np.int64
+    )  # UINT8 input
+    qh1 = requant(qx @ qW1.T.astype(np.int64) + bf1, T1, 0, 0, 255)  # B1, ReLU
+    qh2 = requant(qh1 @ qW2.T.astype(np.int64) + bf2, T2, 0, 0, 255)  # B2, ReLU
+    qy = requant(
+        qh2 @ qW3.T.astype(np.int64) + bf3, T3, Z_y, -128, 127
+    )  # B3, INT8
+    return S_y * (qy - Z_y)  # logits
 ```
 
 *Listing B.2 — The integer forward pass of the classifier. Full code: `code/appB/int8_classifier.py`.*
@@ -144,7 +137,7 @@ A noise budget predicts the logit error before any measurement. Chapter 6 models
 \sigma_y^2 \approx \sum_i g_i^2\, v_i .
 \\]
 
-The gains come from the folded float weights and each input's ReLU pattern. Hidden units that the ReLU zeroes contribute no rounding noise, because both models produce an exact zero there. Averaged over the 2000 evaluation inputs and both logits, the budget is:
+The gains come from the folded float weights and each input's ReLU pattern. Hidden units that the ReLU zeroes contribute no rounding noise, because both models produce an exact zero there. Table B.2 summarizes the logit variance attributed to each quantization source, averaged over 2000 evaluation inputs and both logits.
 
 | Source | Owning chapter | Variance at the logits |
 |---|---|---|
@@ -157,9 +150,11 @@ The gains come from the folded float weights and each input's ReLU pattern. Hidd
 | B3 rounding, \\(S_y = 0.0206\\) | 9 | \\(3.54 \times 10^{-5}\\) |
 | **Total** | | \\(1.51 \times 10^{-4}\\), \\(\sigma = 0.0123\\) |
 
+*Table B.2 — Predicted logit-error variance by quantization source.*
+
 Weight rounding supplies 33% of the predicted noise, so a budget that counts only the activation boundaries underestimates the error by half. The input boundary is the second-largest source: its step is the coarsest of the four activation steps, and its noise passes through all three layers.
 
-Running the integer model of Listing B.2 and the float model on the same 2000 inputs gives the measurement. Chapter 6 defines SQNR as signal power over error power in decibels, and Chapter 16 uses it per boundary to localize error, so the table compares each quantized boundary with the float tensor at the same point.
+Running the integer model of Listing B.2 and the float model on the same 2000 inputs gives the measurement. Chapter 6 defines SQNR as signal power over error power in decibels, and Chapter 16 uses it per boundary to localize error, so Table B.3 compares each quantized boundary with the float tensor at the same point.
 
 | Point | SQNR | RMS error | Largest error |
 |---|---|---|---|
@@ -167,11 +162,13 @@ Running the integer model of Listing B.2 and the float model on the same 2000 in
 | \\(h_2\\) (B2) | 38.4 dB | 0.0086 | 0.149 |
 | \\(y\\) (B3) | 36.8 dB | 0.0167 | 0.284 |
 
+*Table B.3 — Measured error at the classifier's quantized boundaries.*
+
 SQNR falls with depth, as Chapter 9's compounding predicts. The measured logit error variance is \\(2.80 \times 10^{-4}\\), almost twice the budget, and the largest errors are over twenty times the budget's \\(\sigma\\). Rounding errors cannot be that large. The range-exceedance test of Chapter 12 finds the cause: on the evaluation set, 0.60% of logit values fall outside the calibrated logit range, and 0.03% of \\(h_1\\) values exceed the \\(h_1\\) range. The 29 inputs (1.45%) that clip at any boundary have a logit error variance of \\(7.7 \times 10^{-3}\\). The other 1971 inputs have \\(1.71 \times 10^{-4}\\), 13% above the rounding budget, which is good agreement for a model that treats every source as independent. In the vocabulary of Chapter 16, B3 shows Tail Clipping: 64 calibration inputs did not reach the logit extremes that the evaluation data reaches, and the logit boundary fails Chapter 12's 0.1% exceedance threshold.
 
 The remedy follows from the diagnosis. Keeping the MinMax observer at B3 running over 1024 further calibration inputs widens the logit range to [-4.9052, 0.6017], which gives \\(S_y = 0.0215955\\) and \\(Z_y = 99\\). The logit exceedance rate falls to 0.025%, the logit SQNR rises from 36.8 dB to 38.6 dB, and the error variance falls to \\(1.85 \times 10^{-4}\\), within 20% of the budget recomputed for the new step. Even before the remedy, the quantized logits have a cosine similarity of 0.9999 with the float logits, which shows why Chapter 6 calls cosine a pass/fail check and a poor ruler.
 
-Top-1 agreement with the float model is 99.1% with the first calibration and 99.05% after the remedy. Every disagreement occurs on an input whose two float logits differ by less than 0.062, and 8.8% of the evaluation inputs have float logits within 0.07 of each other. Agreement therefore counts near-ties in the evaluation data, and SQNR is the measure that separates the two calibrations. On a real model, the task metric on a labelled validation set decides acceptance, as step 9 of the Chapter 13 pipeline prescribes.
+Top-1 agreement with the float model is 99.1% with the first calibration and 99.05% after the remedy. Every disagreement occurs on an input whose two float logits differ by less than 0.062, and 8.8% of the evaluation inputs have float logits within 0.07 of each other. Agreement therefore counts near-ties in the evaluation data, and SQNR is the measure that separates the two calibrations. On a real model, the task metric on a labeled validation set decides acceptance, as step 9 of the Chapter 13 pipeline prescribes.
 
 ### What the Walkthrough Composed
 
@@ -183,21 +180,7 @@ The model stores 112 INT8 weights and 18 INT32 biases, 184 bytes against 520 byt
 
 The second walkthrough uses the Part IV running example of Chapter 17: a Llama-style decoder layer with hidden size 4096, 32 query heads and 8 KV heads of dimension 128, in a 32-layer model with a BF16 baseline. Two tensors of that layer carry the example. The query projection q_proj, with weight shape [4096, 4096], goes to W4A16. One KV head, which serves a group of four query heads under grouped-query attention (Chapter 22), goes to an FP8 KV cache. Figure B.2 places both in the layer.
 
-```text
- RMSNorm, gamma_1 / s                  AWQ folds 1/s into the norm weight (Chapter 21)
-   |  X  BF16 [T, 4096]
-   +--> q_proj   W4A16: packed INT4 codes of (W * s), FP16 scale per 128 inputs
-   |      |  Q  BF16 [T, 32 x 128]
-   +--> k_proj, v_proj  (same s, same format)
-          |  K, V  BF16 [T, 8 x 128]
-          v
-   quantize-on-write:  fp8_e4m3(K / k_scale),  fp8_e4m3(V / v_scale)
-          |
-   KV cache  FP8 E4M3, one k_scale and one v_scale per layer
-          |
-   attention kernel: k_scale * K_fp8 in registers -> Q K^T / sqrt(128) -> softmax -> P V
-```
-
+<img src="diagrams/appB_fig_2.svg" alt="A Llama-style decoder layer showing W4A16 query-projection weights and an FP8 key-value cache." style="width:100%; height:auto; display:block;" />
 *Figure B.2 — The quantized parts of the running layer in this walkthrough. Weights are INT4 in memory and FP16 in the multiply; the KV cache is FP8 in memory and dequantized inside the attention kernel.*
 
 The data imitates the structure that Chapters 17 and 22 describe. The weights are zero-mean with standard deviation 0.02 and mildly heavy tails (a Student-t distribution). The q_proj inputs have a per-channel spread drawn from a log-normal distribution, and 16 of the 4096 input channels (0.39%) are salient: their mean magnitude ranges from 8.8 to 38.0, against 0.79 for the median channel, and each keeps a stable sign across tokens. Calibration uses 512 tokens; evaluation uses 512 different tokens.
@@ -206,17 +189,28 @@ The data imitates the structure that Chapters 17 and 22 describe. The weights ar
 
 W4A16, in the notation of Chapter 17, stores INT4 weights and keeps 16-bit floating-point activations. Chapter 20 fixed the symmetric INT4 convention: each group of \\(g = 128\\) consecutive input columns in a row gets \\(S = \max|w|/7\\), and the codes are \\(\mathrm{clamp}(\mathrm{round}(w/S), -7, 7)\\). Round-to-nearest (RTN), the baseline of Chapters 13 and 21, applies that rule to every group independently. A 4096-wide row has 32 groups, so q_proj carries 131,072 FP16 scales. Its storage falls from 32 MiB in FP16 to 8 MiB of packed codes plus 256 KiB of scales, 4.125 bits per weight.
 
-RTN reaches a weight SQNR of 17.2 dB, and the layer output on the evaluation tokens has an SQNR of 17.2 dB as well. The two agree because RTN distributes the same error over every input channel. Decomposing the output error by input channel shows where it comes from: with the diagonal of \\(X^\top X\\) as the weight on each channel's error (Chapter 21), the 16 salient channels, 0.39% of the inputs, produce 72% of the output error power. Each of their weights has the same step as its neighbours, and the large activations multiply that error.
+RTN reaches a weight SQNR of 17.2 dB, and the layer output on the evaluation tokens has an SQNR of 17.2 dB as well. The two agree because RTN distributes the same error over every input channel. Decomposing the output error by input channel shows where it comes from: with the diagonal of \\(X^\top X\\) as the weight on each channel's error (Chapter 21), the 16 salient channels, 0.39% of the inputs, produce 72% of the output error power. Each of their weights has the same step as its neighbors, and the large activations multiply that error.
 
 ### Step 2: AWQ (Chapter 21)
 
 AWQ multiplies column \\(k\\) of \\(W\\) by \\(s_k = \bar x_k^{\,\alpha}\\), where \\(\bar x_k\\) is the mean activation magnitude of channel \\(k\\) on the calibration tokens, and divides input channel \\(k\\) by the same factor. In exact arithmetic the layer is unchanged; after rounding, a salient column gets an effective step \\(S/s_k\\). The division folds into the RMSNorm weight \\(\gamma_1\\), shared with k_proj and v_proj, so it costs nothing at run time and adds no storage. This walkthrough searches \\(\alpha\\) for q_proj alone; a full implementation searches one \\(\alpha\\) for the three projections that share the input (Chapter 21).
 
-The grid search over \\(\alpha \in \{0, 0.05, \dots, 0.95\}\\) measures the output MSE on the calibration tokens. Selected points:
+The grid search over \\(\alpha \in \{0, 0.05, \dots, 0.95\\}\\) measures the output MSE on the calibration tokens. Table B.4 shows selected points.
 
-| \\(\alpha\\) | 0.0 (RTN) | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Output MSE / RTN | 1.000 | 0.638 | 0.466 | **0.393** | 0.410 | 0.507 | 0.706 | 1.030 | 1.487 | 2.046 |
+| \\(\alpha\\) | Calibration output MSE / RTN |
+|---:|---:|
+| 0.0 (RTN) | 1.000 |
+| 0.1 | 0.638 |
+| 0.2 | 0.466 |
+| 0.3 | **0.393** |
+| 0.4 | 0.410 |
+| 0.5 | 0.507 |
+| 0.6 | 0.706 |
+| 0.7 | 1.030 |
+| 0.8 | 1.487 |
+| 0.9 | 2.046 |
+
+*Table B.4 — Calibration-token output MSE across selected AWQ exponents.*
 
 The search selects \\(\alpha = 0.30\\). The error falls steeply up to that point and then rises, and from \\(\alpha = 0.7\\) on the scaled layer is worse than RTN. The rise is the group-max side effect of Chapter 21: as \\(s_k\\) grows, the scaled salient weight becomes the absmax of its group and coarsens every other weight in it. At \\(\alpha = 0.30\\) it already happens for 19% of the (row, salient column) pairs: in those groups the scaled salient weight sets the group step.
 
@@ -230,31 +224,130 @@ On the held-out evaluation tokens, the selected scaling gives:
 | Mean effective step, salient columns | 0.00944 | 0.00418 |
 | Mean effective step, other columns | 0.00943 | 0.01026 |
 
-AWQ cuts the output error by 61%, a gain of 4.1 dB, while the weights themselves end up farther from their float values. The factors on the salient channels lie between 1.42 and 2.20, so their effective step shrinks by a factor of 2.26 and their share of the error power falls to 13% of its RTN value. The other columns pay with a step 9% coarser and 2% more error power. The trade is favourable because the error that matters is the output error, the reconstruction objective of Chapter 21. Listing B.3 runs the comparison.
+*Table B.5 — RTN and AWQ results on held-out q_proj tokens.*
+
+AWQ cuts the output error by 61%, a gain of 4.1 dB, while the weights themselves end up farther from their float values. The factors on the salient channels lie between 1.42 and 2.20, so their effective step shrinks by a factor of 2.26 and their share of the error power falls to 13% of its RTN value. The other columns pay with a step 9% coarser and 2% more error power. The trade is favorable because the error that matters is the output error, the reconstruction objective of Chapter 21. Listing B.3 runs the comparison.
 
 ```python
 def quant_g128(W, g=128):
-    """Symmetric INT4 round-to-nearest, one scale per 128 input columns (Chapter 20)."""
+    """Symmetric INT4 round-to-nearest, one scale per 128 columns."""
     Wg = W.reshape(W.shape[0], -1, g)
     S = np.abs(Wg).max(axis=-1, keepdims=True) / 7.0
     return (np.clip(np.round(Wg / S), -7, 7) * S).reshape(W.shape)
 
+
 def awq_vs_rtn(W, X_cal, X_eval):
     """Return the chosen alpha and the held-out output MSE of RTN and AWQ."""
-    xbar = np.abs(X_cal).mean(axis=0)                        # per-channel saliency
+    xbar = np.abs(X_cal).mean(axis=0)  # per-channel saliency
     out_mse = lambda Wq, X: np.mean((X @ Wq.T - X @ W.T) ** 2)
-    best = (out_mse(quant_g128(W), X_cal), 0.0, np.ones_like(xbar))   # alpha = 0 is RTN
+    best = (
+        out_mse(quant_g128(W), X_cal),
+        0.0,
+        np.ones_like(xbar),
+    )  # alpha = 0 is RTN
     for alpha in np.arange(1, 20) / 20:
-        s = xbar ** alpha
-        s = s / np.sqrt(s.max() * s.min())                   # normalisation only
+        s = xbar**alpha
+        s = s / np.sqrt(s.max() * s.min())  # normalisation only
         mse = out_mse(quant_g128(W * s) / s, X_cal)
         if mse < best[0]:
             best = (mse, alpha, s)
     _, alpha, s = best
-    return alpha, out_mse(quant_g128(W), X_eval), out_mse(quant_g128(W * s) / s, X_eval)
+    return (
+        alpha,
+        out_mse(quant_g128(W), X_eval),
+        out_mse(quant_g128(W * s) / s, X_eval),
+    )
 ```
 
 *Listing B.3 — RTN and AWQ on one W4A16 projection with group size 128. Full code: `code/appB/awq_vs_rtn_qproj.py`.*
+
+GPTQ's blocked sweep updates one group at a time using calibration-input
+covariance (Chapter 21). To keep this comparison small and reproducible,
+Listing B.4 applies group-128 GPTQ to the first 512 input columns of the
+synthetic q_proj, using the same 512 calibration and held-out tokens. Table
+B.6 reports the result against RTN on that same slice; it is not a
+whole-projection comparison with Table B.5.
+
+```python
+W, X_cal, X_eval = make_slice()
+reference = X_eval @ W.T
+rtn = quant_g128(W)
+gptq = gptq_g128(W, X_cal)
+rtn_mse = mse(reference, X_eval @ rtn.T)
+gptq_mse = mse(reference, X_eval @ gptq.T)
+print(f"RTN {rtn_mse:.8f}; GPTQ {gptq_mse:.8f}")
+assert np.isclose(rtn_mse, 0.00548279, atol=1e-8)
+assert np.isclose(gptq_mse, 0.01275713, atol=1e-8)
+```
+
+*Listing B.4 — Blocked GPTQ and RTN on a 512-column q_proj slice. Full code: `code/appB/gptq_qproj_slice.py`.*
+
+| Method (512 input columns) | Held-out output MSE | Weight SQNR |
+|---|---:|---:|
+| RTN, group 128 | 0.00548279 | 17.16 dB |
+| GPTQ, group 128, block 128 | 0.01275713 | 12.06 dB |
+
+*Table B.6 — GPTQ and RTN on the same synthetic q_proj slice.*
+
+Table B.6 shows why a method should be judged on held-out outputs, not
+inferred from its name: GPTQ's reconstruction depends on the calibration
+covariance and damping. The whole-layer RTN/AWQ measurements and this slice
+experiment answer different questions.
+
+### Step 2b: Quantize Projection Activations (Chapters 18 and 19)
+
+Weight-only quantization leaves the projection input in floating point. This
+step isolates the effect of quantizing that activation, with floating-point
+weights and the same synthetic channel-outlier pattern. The q_proj uses
+512 calibration tokens and 64 held-out tokens at width 4096; the SwiGLU
+down_proj uses 512 calibration tokens and 64 held-out tokens at width 11008.
+For both inputs, plain INT8 uses one symmetric scale per token. SmoothQuant
+uses the channel magnitudes in the calibration set to scale activations and
+inverse-scale the corresponding weights at \\(\alpha=0.5\\); randomized
+Hadamard rotates both operands before per-token INT8; and E4M3 uses a
+per-token scale based on the activation maximum. Each transformed layer
+computes the same float reference before activation rounding.
+
+Listing B.5 runs these four treatments and compares projection-output SQNR.
+The Hadamard transform spreads the salient-channel amplitudes across
+coordinates; the FP8 grid preserves more relative resolution than INT8.
+The results in Table B.7 are illustrative for these seeded synthetic inputs,
+not accuracy or performance claims about a deployed model.
+
+```python
+q_cal, q_eval, q_w, q_rng = make_projection(2026, 4096)
+d_cal, d_eval, d_w, d_rng = make_projection(2306, 11008, positive=True)
+q_scores = measure(q_cal, q_eval, q_w, q_rng)
+d_scores = measure(d_cal, d_eval, d_w, d_rng)
+for method in q_scores:
+    print(
+        f"{method:12s} q_proj {q_scores[method]:5.1f} dB  "
+        f"down_proj {d_scores[method]:5.1f} dB"
+    )
+assert set(q_scores) == {"INT8", "SmoothQuant", "Hadamard", "FP8 E4M3"}
+expected_q = [21.8, 21.9, 42.3, 33.4]
+expected_d = [17.9, 17.3, 26.9, 32.9]
+assert [round(q_scores[k], 1) for k in q_scores] == expected_q
+assert [round(d_scores[k], 1) for k in d_scores] == expected_d
+```
+
+*Listing B.5 — Per-token activation quantization in q_proj and SwiGLU down_proj. Full code: `code/appB/activation_quantization.py`.*
+
+| Treatment | q_proj output SQNR | down_proj output SQNR |
+|---|---:|---:|
+| Plain per-token INT8 | 21.8 dB | 17.9 dB |
+| SmoothQuant, \\(\alpha=0.5\\), INT8 | 21.9 dB | 17.3 dB |
+| Randomized Hadamard, INT8 | 42.3 dB | 26.9 dB |
+| Per-token E4M3 | 33.4 dB | 32.9 dB |
+
+*Table B.7 — Activation-only output SQNR for the seeded synthetic projections.*
+
+The two projections respond differently to channel scaling. SmoothQuant
+barely changes q_proj SQNR and lowers down_proj SQNR in this sample, while
+the randomized Hadamard transform improves both. Per-token E4M3 also
+outperforms plain INT8 in these runs. These results depend on the input
+distribution, calibration sample, and weights; they illustrate the
+measurement procedure rather than establish a general ranking.
 
 ### Step 3: FP8 E4M3 KV Cache for One Head (Chapters 19 and 22)
 
@@ -264,38 +357,45 @@ Chapter 22's FP8 recipe uses static per-tensor scales from calibration, \\(s_K =
 
 Two key entries show how the geometric FP8 grid treats different magnitudes. An ordinary entry \\(k = 0.6\\) maps to \\(0.6/0.040737 = 14.73\\), which lies in the binade [8, 16) where E4M3 steps by 1, so it is stored as 15.0 and read back as 0.6110 before the BF16 rounding of the read-back, an error of 0.011. A large-channel entry \\(k = -11.0\\) maps to \\(-270.0\\), in the binade [256, 448] where the step is 32, so it is stored as \\(-256\\) and read back as \\(-10.429\\), an error of 0.571. Both errors are below the E4M3 bound of \\(2^{-4}\\) of the value; the large channel's absolute error is 52 times larger because its value is.
 
-On a 4096-token evaluation context, the keys stay inside the calibrated range (their amax is 16.875) and one value entry out of 524,288 saturates. The keys and values each reach an SQNR of 31.4 dB, with a median relative error of 2.2% per entry. Four query heads with 64 decode-step queries each then attend over the context, once with the BF16 cache and once with the FP8 cache.
+On a 4096-token evaluation context, the keys stay inside the calibrated range (their amax is 16.875) and one value entry out of 524,288 saturates. The keys and values each reach an SQNR of 31.4 dB, with a median relative error of 2.2% per entry. Four query heads with 64 decode-step queries each then attend over the context, once with the BF16 cache and once with the FP8 cache. Table B.8 reports the attention errors.
 
 | Metric | Value |
 |---|---|
 | Attention logit standard deviation | 1.878 |
 | Logit error, RMS / largest | 0.054 / 0.315 |
-| KL divergence of attention weights, mean / largest | \\(1.5 \times 10^{-3}\\) / \\(7.3 \times 10^{-3}\\) |
+| Attention KL (mean / max) | \\(1.5 \times 10^{-3}\\) / \\(7.3 \times 10^{-3}\\) |
 | Attention output SQNR, K and V in FP8 | 24.0 dB |
 | Attention output SQNR, only K in FP8 | 24.7 dB |
 | Attention output SQNR, only V in FP8 | 31.6 dB |
 
-A logit error of 0.054 changes a token's unnormalized attention weight by about 5.5%, by the softmax sensitivity of Chapter 22. The four large key channels produce 72% of that logit error power, because the queries probe them and their absolute errors are the largest. The key error dominates the attention output: the output SQNR with FP8 keys alone is within 0.8 dB of the full FP8 cache, while FP8 values alone keep the output at 31.6 dB, the SQNR of the values themselves. Attention in this head is spread across many tokens (\\(\sum_t p_t^2 = 8.9 \times 10^{-4}\\)), so the value error and the value signal average down together, and the output keeps the SQNR of V. Raising \\(s_K\\) by 25% to leave headroom changes the output SQNR by 0.1 dB, the insensitivity to the exact scale that Chapter 19 described for a geometric grid. A static scale fails only when production keys exceed the calibrated amax by a wide margin, the Tail Clipping and Calibration Drift cases that Chapter 22's position-bucketed evaluation exposes and Chapter 24's diagnosis table maps to remedies. Listing B.4 shows the cast and the scaled cache.
+*Table B.8 — Attention error with an FP8 E4M3 key/value cache.*
+
+A logit error of 0.054 changes a token's unnormalized attention weight by about 5.5%, by the softmax sensitivity of Chapter 22. The four large key channels produce 72% of that logit error power, because the queries probe them and their absolute errors are the largest. The key error dominates the attention output: the output SQNR with FP8 keys alone is within 0.8 dB of the full FP8 cache, while FP8 values alone keep the output at 31.6 dB, the SQNR of the values themselves. Attention in this head is spread across many tokens (\\(\sum_t p_t^2 = 8.9 \times 10^{-4}\\)), so the value error and the value signal average down together, and the output keeps the SQNR of V. Raising \\(s_K\\) by 25% to leave headroom changes the output SQNR by 0.1 dB, the insensitivity to the exact scale that Chapter 19 described for a geometric grid. A static scale fails only when production keys exceed the calibrated amax by a wide margin, the Tail Clipping and Calibration Drift cases that Chapter 22's position-bucketed evaluation exposes and Chapter 24's diagnosis table maps to remedies. Listing B.6 shows the cast and the scaled cache.
 
 ```python
 def e4m3(x):
-    """Saturating cast to FP8 E4M3FN, round half to even; returns the FP8 values."""
+    """Saturating cast to FP8 E4M3FN, round half to even."""
     a = np.abs(x)
-    e = np.maximum(np.floor(np.log2(np.maximum(a, 2.0 ** -9))), -6)  # binade; subnormals use -6
-    step = 2.0 ** (e - 3)                                            # 3 mantissa bits
+    e = np.maximum(
+        np.floor(np.log2(np.maximum(a, 2.0**-9))), -6
+    )  # binade; subnormals use -6
+    step = 2.0 ** (e - 3)  # 3 mantissa bits
     return np.sign(x) * np.minimum(np.round(a / step) * step, 448.0)
 
-k_scale = np.abs(K_cal).max() / 448.0          # static, from calibration prompts
+
+k_scale = np.abs(K_cal).max() / 448.0  # static, from calibration prompts
 v_scale = np.abs(V_cal).max() / 448.0
-K_hat = bf16(k_scale * e4m3(K / k_scale))            # what the attention kernel reads back
+K_hat = bf16(
+    k_scale * e4m3(K / k_scale)
+)  # what the attention kernel reads back
 V_hat = bf16(v_scale * e4m3(V / v_scale))
-logits = Q @ K.T / np.sqrt(128)                # BF16 cache
-logits_fp8 = Q @ K_hat.T / np.sqrt(128)        # FP8 cache
+logits = Q @ K.T / np.sqrt(128)  # BF16 cache
+logits_fp8 = Q @ K_hat.T / np.sqrt(128)  # FP8 cache
 ```
 
-*Listing B.4 — Static-scale FP8 E4M3 KV cache for one head, and the attention logits it produces. Full code: `code/appB/fp8_kv_head.py`.*
+*Listing B.6 — Static-scale FP8 E4M3 KV cache for one head, and the attention logits it produces. Full code: `code/appB/fp8_kv_head.py`.*
 
-> **Note:** The NumPy cast in Listing B.4 matches PyTorch's `torch.float8_e4m3fn` conversion on every one of 200,000 test values in range. The helper `bf16`, defined in the full code file, rounds the dequantized cache to BF16 as the attention kernel reads it back. Use a library cast where one exists; the explicit version shows the binade-dependent step that produces the error pattern in this section.
+> **Note:** The NumPy cast in Listing B.6 matches PyTorch's `torch.float8_e4m3fn` conversion on every one of 200,000 test values in range. The helper `bf16`, defined in the full code file, rounds the dequantized cache to BF16 as the attention kernel reads it back. Use a library cast where one exists; the explicit version shows the binade-dependent step that produces the error pattern in this section.
 
 ## Summary
 

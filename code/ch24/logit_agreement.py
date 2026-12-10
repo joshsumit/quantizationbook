@@ -21,7 +21,8 @@ import torch.nn.functional as F
 def logit_agreement(ref_model, q_model, batches, bucket=4096):
     """Next-token KL(ref || quant) and top-1 agreement, bucketed by position."""
     stats = {}
-    for ids in batches:                                    # [batch, seq] token ids
+    # Each ids tensor has shape [batch, seq].
+    for ids in batches:
         lp_r = F.log_softmax(ref_model(ids).logits.float(), dim=-1)
         lp_q = F.log_softmax(q_model(ids).logits.float(), dim=-1)
         kl = (lp_r.exp() * (lp_r - lp_q)).sum(-1)          # [batch, seq]

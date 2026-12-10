@@ -107,7 +107,7 @@ print(vpdpbusd(0, [255] * 4, [127] * 4))        # 129540: exact in INT32
 
 *Listing 11.1 — Emulating the INT16 saturation of `vpmaddubsw` and the exact INT32 accumulation of `vpdpbusd`. Full code: `code/ch11/x86_int8_lanes.py`.*
 
-Listing 11.1 also sweeps 2,000 seeded, random \(K=64\) dot products. With
+Listing 11.1 also sweeps 2,000 seeded, random \\(K=64\\) dot products. With
 full-range UINT8 activations and INT8 weights, 67.8% differ from the exact
 result; the median absolute error over all trials is 2,488 accumulator units,
 and the median among nonzero errors is 5,335. Restricting activations to
@@ -371,6 +371,8 @@ which suits dot-product instructions that consume adjacent bytes. A blocked
 layout such as NC/4HW4 stores four channels together in each 32-bit word.
 The x86 `nChw16c` layout splits channels into blocks of 16, with each block
 innermost.
+Chapter 7 covers the arithmetic constraints of convolution, including
+zero-point padding, depthwise shapes and the limits of Winograd transforms.
 
 Blocked layouts and tiled matrix units require dimensions to be multiples of
 the block size. A channel count that is not a multiple of 4, 16 or 32 is

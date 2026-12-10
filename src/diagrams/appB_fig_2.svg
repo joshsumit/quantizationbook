@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="658" height="291" viewBox="0 0 658 291" role="img" aria-labelledby="title description">
+  <title id="title">Figure B.2: A Llama-style decoder layer showing W4A16 query-projection weights and an FP8 key-value cache.</title>
+  <desc id="description">A Llama-style decoder layer showing W4A16 query-projection weights and an FP8 key-value cache.</desc>
+  <rect width="658" height="291" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> RMSNorm, gamma_1 / s                  AWQ folds 1/s into norm weight</text>
+    <text x="20" y="44.5" xml:space="preserve">                                       (Chapter 21)</text>
+    <text x="20" y="63.0" xml:space="preserve">   |  X  BF16 [T, 4096]</text>
+    <text x="20" y="81.5" xml:space="preserve">   +--&gt; q_proj   W4A16: packed INT4 codes of (W * s), FP16 scale per 128 inputs</text>
+    <text x="20" y="100.0" xml:space="preserve">   |      |  Q  BF16 [T, 32 x 128]</text>
+    <text x="20" y="118.5" xml:space="preserve">   +--&gt; k_proj, v_proj  (same s, same format)</text>
+    <text x="20" y="137.0" xml:space="preserve">          |  K, V  BF16 [T, 8 x 128]</text>
+    <text x="20" y="155.5" xml:space="preserve">          v</text>
+    <text x="20" y="174.0" xml:space="preserve">   quantize-on-write:  fp8_e4m3(K / k_scale),  fp8_e4m3(V / v_scale)</text>
+    <text x="20" y="192.5" xml:space="preserve">          |</text>
+    <text x="20" y="211.0" xml:space="preserve">   KV cache  FP8 E4M3, one k_scale and one v_scale per layer</text>
+    <text x="20" y="229.5" xml:space="preserve">          |</text>
+    <text x="20" y="248.0" xml:space="preserve">   attention kernel: k_scale * K_fp8 -&gt; Q K^T / sqrt(128)</text>
+    <text x="20" y="266.5" xml:space="preserve">       -&gt; softmax -&gt; P V</text>
+  </g>
+</svg>
