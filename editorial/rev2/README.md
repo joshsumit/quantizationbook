@@ -19,8 +19,9 @@ The author's acceptance criteria for the whole book:
 | `9857fba` | Part V rewrite (Ch24 Qualcomm, Ch25 NVIDIA) and the companion code (`code/`, 67 programs, all passing) |
 | `60f8bba` | Trial renumbering for a new Ch23, plus the licensing and front-matter fixes |
 | `8237910` | Renumbering undone (Ch23 not written); licensing and front matter kept; five confirmed errors fixed (Ch2, Ch10 ×2, Ch12, Ch13); this plan saved |
+| `ff88f6c` | Added the new MoE/vision/diffusion Ch23, renumbered Strategy and vendor chapters to Ch24–26, and added the e12 evaluation and calibration examples |
 
-The book currently has **25 chapters**: Ch23 is Strategy, Ch24 Qualcomm, Ch25 NVIDIA. It builds cleanly (`mdbook build`) and `code/run_all.sh` passes. Nothing is pushed.
+The book currently has **26 chapters**: Ch23 covers MoE, vision, and diffusion; Ch24 is Strategy; Ch25 is Qualcomm; Ch26 is NVIDIA. The earlier 25-chapter state persisted because commit `8237910` reverted the trial renumbering in `60f8bba` while the new chapter had not been written; `ff88f6c` adds it and completes the renumbering. The current tree builds cleanly (`mdbook build`) and `code/run_all.sh` passes 69 programs. Nothing is pushed.
 
 ## 3. Decisions already made by the author
 
@@ -30,7 +31,7 @@ The book currently has **25 chapters**: Ch23 is Strategy, Ch24 Qualcomm, Ch25 NV
 | Spelling | American throughout (API and paper names stay as published) | To do (step 6) |
 | Figures | Convert every ASCII figure to SVG in `src/diagrams/`, keeping the caption | To do (step 5) |
 | Back matter | Build an Index and a consolidated Bibliography, plus an About the Author page with a marked placeholder for the author | To do (step 6) |
-| Structure | Add a new Ch23 "Mixture-of-Experts, Vision, and Diffusion Models"; Strategy, Qualcomm and NVIDIA become Ch24–26 | To do (step 2) |
+| Structure | Add a new Ch23 "Mixture-of-Experts, Vision, and Diffusion Models"; Strategy, Qualcomm and NVIDIA become Ch24–26 | Done (commit `ff88f6c`) |
 
 Open author item: `.github/workflows/deploy.yml` publishes `main` to GitHub Pages. Decide whether to turn that off before merging, since the text is now "all rights reserved".
 
@@ -53,11 +54,11 @@ Open author item: `.github/workflows/deploy.yml` publishes `main` to GitHub Page
 
 Project rules that also apply: [../style_guide.md](../style_guide.md), [../concept_ledger.md](../concept_ledger.md), [../code_manifest.md](../code_manifest.md), [../../src/appendix_c_notation_and_conventions.md](../../src/appendix_c_notation_and_conventions.md).
 
-**Note on numbering.** The assessment reports use the **current** numbering (Strategy = 23, Qualcomm = 24, NVIDIA = 25). [editor_brief.md](editor_brief.md) and [decisions.md](decisions.md) were written for the **planned** numbering (new Ch23; Strategy = 24, Qualcomm = 25, NVIDIA = 26). After step 2 they match the book.
+**Note on numbering.** The assessment reports use the **pre-insertion** numbering (Strategy = 23, Qualcomm = 24, NVIDIA = 25). [editor_brief.md](editor_brief.md) and [decisions.md](decisions.md) use the **post-insertion** numbering (new Ch23; Strategy = 24, Qualcomm = 25, NVIDIA = 26), which matches the book after commit `ff88f6c`.
 
 ## 5. Exact steps to finish
 
-Run one step at a time, and commit after each one. To limit usage, do one row of the step 3 table per session.
+Run one step at a time, and commit after each one. Steps 1 and 2 are complete; resume at Step 3. To limit usage, do one row of the step 3 table per session.
 
 ### Step 1: Checkpoint
 ```bash
@@ -66,10 +67,11 @@ code/run_all.sh | tail -1                  # expect: failed: 0
 ```
 
 ### Step 2: Insert Chapter 23 and renumber (one session)
+**Status: complete in commit `ff88f6c`.** The checks below passed: mdBook build (output outside the repository), all 69 companion-code programs, and code-caption path checks.
 1. Rename the later chapters, highest first: `ch25_nvidia_deployment.md → ch26_…`, `ch24_qualcomm_deployment.md → ch25_…`, `ch23_choosing_a_strategy.md → ch24_…`. Rename `code/ch25 → ch26`, `code/ch24 → ch25` and `code/ch23 → ch24` the same way (`git mv`).
 2. In `src/*.md`, `editorial/code_manifest.md`, `editorial/concept_ledger.md`, `code/**` and `code/NOTES_*.md`, map the chapter numbers 23→24, 24→25 and 25→26 in **one simultaneous pass**. Cover "Chapter N", "Chapters N and M", "Ch N", "Figure/Table/Listing N.M" (including ranges) and the H1 lines.
 3. **Pitfall seen before:** a `\bch23` pattern also matches inside `code/ch23/`, which double-shifts code paths. Fix the code paths last, by looking up the directory where each file actually lives.
-4. Add `- [Mixture-of-Experts, Vision, and Diffusion Models](ch23_moe_vision_diffusion.md)` to `src/SUMMARY.md` before Strategy.
+4. Add `- [Mixture-of-Experts, Vision, and Diffusion Models](../../src/ch23_moe_vision_diffusion.md)` to [src/SUMMARY.md](../../src/SUMMARY.md) before Strategy.
 5. Write `src/ch23_moe_vision_diffusion.md` as editor **e12** in the table below, in the same session, so the book never has a stub chapter.
 6. Verify: `mdbook build` creates no stub files, `code/run_all.sh` passes, and every `code/…` path in a caption exists.
 
@@ -91,7 +93,7 @@ For each row, start one agent with this prompt:
 | e09 | ch17–ch19 | Ch17: LM head, logits, next-token softmax; symbols A = QKᵀ/√d and P = softmax(A). Ch18: QuaRot derivation plus an invariance demo. Ch19: symbol fixes, reading an FP8 checkpoint's scales, FP4/MX training, NVFP4 vs MXFP4, rotation × block scales. |
 | e10 | ch20 | Mixed-input GEMM internals (tiling, fragment packing, lop3/magic-number dequant, split-K, wgmma), W4A8/QServe, QLoRA. |
 | e11 | ch21–ch22 | Ch21: OBS/GPTQ derivation, codebook/VQ (AQLM, QuIP# E8, QTIP), corrected "AWQ first" claim. Ch22: MLA latent KV. |
-| e12 | ch23 (new), ch24 Strategy | Write Ch23 (MoE: calibration starvation, router, grouped GEMM, active vs total params; ViT: PTQ4ViT, RepQ-ViT; diffusion: Q-Diffusion, SVDQuant; speculative decoding with quantized drafts; ~5–7k words). Ch24: integrate Ch23 and add LLM evaluation methodology. |
+| e12 | ch23 (new), ch24 Strategy | Write Ch23 (MoE: calibration starvation, router, grouped GEMM, active vs total params; ViT: PTQ4ViT, RepQ-ViT; diffusion: Q-Diffusion, SVDQuant; speculative decoding with quantized drafts; ~5–7k words). Ch24: integrate Ch23 and add LLM evaluation methodology. **Done**; notes: [rev2_e12.md](../rev2_e12.md). |
 | e13 | ch25, ch26, appendix_a, appendix_b | App B: activation quantization in the LLM walkthrough. Ch25: replace the "unofficial device log" source. Ch25/26: re-verify the negative support claims, wrap code lines over 80 columns, split wide tables, add table captions. App A: Ch23 tools. |
 
 Each editor writes `editorial/rev2_eNN.md` (findings status, new terms, new listings as manifest rows, cross-file issues). After each row, run `code/run_all.sh` and `mdbook build`, then commit.
@@ -108,7 +110,7 @@ For every fenced ```text figure with a `*Figure N.M — …*` caption (about 35)
 
 ### Step 6: Back matter and sweeps
 - **Glossary** (`src/appendix_d_glossary.md`) and **Appendix C**: add every new term and symbol listed in the `rev2_eNN.md` files.
-- **Index**: new `src/appendix_e_index.md`. Seed the key terms from the glossary, and link each one to the chapter and section that defines it (`[term](chNN_file.md#section-anchor)`). Add it to SUMMARY.md.
+- **Index**: new `src/appendix_e_index.md`. Seed the key terms from the glossary, and link each one to the chapter and section that defines it, using a relative target such as `chNN_file.md#section-anchor`. Add it to [src/SUMMARY.md](../../src/SUMMARY.md).
 - **Bibliography**: new `src/appendix_f_bibliography.md`, consolidating every chapter's Further Reading. Deduplicate, sort by author, and use the style guide's citation format. Add it to SUMMARY.md.
 - **About the Author**: new `src/00_about_the_author.md` (or back matter), holding `**[Author to supply: 100–150-word biography]**`. Add it to SUMMARY.md.
 - **American spelling**: sweep the prose only, skipping code blocks, inline code, URLs and published titles (quantise→quantize, normalise→normalize, behaviour→behavior, centre→center, modelling→modeling, licence (noun)→license, and so on).
