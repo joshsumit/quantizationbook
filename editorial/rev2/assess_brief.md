@@ -8,7 +8,7 @@ The author's goals for the book:
 3. **Experts find it useful**, because it goes deep.
 4. **A publisher would accept it as a complete manuscript.**
 
-**You are an assessor. Do NOT edit any file under src/, code/ or editorial/.** You may run code and write scratch files in /tmp/claude-1000/s/130280229267/scratchpad/assess_<tag>/. Write your report to /tmp/claude-1000/s/130280229267/scratchpad/assess_<tag>.md. Editors will act on it, so make every finding actionable:
+**You are an assessor. Do NOT edit any file under src/, code/ or editorial/.** You may run code and write scratch files in your session scratchpad (assess_<tag>)/. Write your report to your session scratchpad (assess_<tag>).md. Editors will act on it, so make every finding actionable:
 
 `- [severity: blocker|major|minor] file:line (or section heading) — problem — concrete fix (what to add, cut or rewrite; for missing content, say what the example or explanation should contain)`
 

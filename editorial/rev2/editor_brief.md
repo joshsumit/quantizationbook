@@ -25,13 +25,13 @@ Repo: /home/sesa500059/systems-lab/gits/quantizationbook (branch `book-rewrite`)
 
 ## Inputs (read first)
 - editorial/style_guide.md, editorial/concept_ledger.md and src/appendix_c_notation_and_conventions.md.
-- The assessment reports in /tmp/claude-1000/s/130280229267/scratchpad/:
+- The assessment reports in editorial/rev2/assessments/:
   - assess_novice1.md (Preface, Ch1–6), assess_novice2.md (Ch7–11), assess_novice3.md (Ch12–16), assess_novice4.md (Ch17–23, which are now Ch17–22 and Ch24);
   - assess_expert1.md (Ch1–16), assess_expert2.md (Ch17–26, App A/B);
   - assess_publisher.md (all).
 
   The reports use the **old** numbering for the old Ch23–25 (Strategy = now 24, Qualcomm = now 25, NVIDIA = now 26). Read every finding that concerns your files; grep the reports for your chapter numbers and file names.
-- /tmp/claude-1000/s/130280229267/scratchpad/decisions.md, the book-wide decisions. It says which chapter is the single home for each new topic. Follow it exactly.
+- editorial/rev2/decisions.md, the book-wide decisions. It says which chapter is the single home for each new topic. Follow it exactly.
 
 ## Rules
 - **Edit only your assigned files** (and your code directories, below). Other editors are working on the other chapters in parallel. For cross-file issues, write them in your notes file and do not edit.
@@ -39,8 +39,8 @@ Repo: /home/sesa500059/systems-lab/gits/quantizationbook (branch `book-rewrite`)
 - **Style:** follow the style guide. Use American spelling (quantization, normalize, behavior, center, modeling). Keep code lines ≤ 80 columns in listings and command blocks. Use `\\( \\)` / `\\[ \\]` math only. Keep figures as fenced ```text ASCII art with an italic caption; an SVG pass comes later, so make the ASCII clear and well labeled.
 - **Numbering:** every table gets a caption line `*Table N.M — Description.*` directly below it, and every figure, table and listing is cited by number in the prose. Renumber sequentially after your edits. Split tables that are too wide for a print page (more than about 6 columns, or long cell text) or restructure them.
 - **Citations:** every Further Reading entry reads `- Author, A., Author, B. (Year). *Title*. Venue.` Vendor docs read `- Vendor. (Year). *Title*. Documentation.` Verify any missing year or venue online; never invent one. Add a source for each new method you introduce.
-- **Verification:** recompute every number you add or touch with python3 in /tmp/claude-1000/s/130280229267/scratchpad/edit_<tag>/. Verify new factual claims about recent methods, hardware or APIs online (WebSearch/WebFetch or the web-fetch agent).
-- **New listings:** you write both the listing and its full code file, following /tmp/claude-1000/s/130280229267/scratchpad/code_brief.md (runs on CPU, asserts the book's numbers, ≤ 25 lines shown). Put files in `code/chNN/` for your chapters; existing files there are yours to update if your edits change a listing. Run `code/run_all.sh chNN` for your chapters before finishing; everything must pass.
+- **Verification:** recompute every number you add or touch with python3 in your session scratchpad (never the repo). Verify new factual claims about recent methods, hardware or APIs online (WebSearch/WebFetch or the web-fetch agent).
+- **New listings:** you write both the listing and its full code file, following editorial/rev2/code_brief.md (runs on CPU, asserts the book's numbers, ≤ 25 lines shown). Put files in `code/chNN/` for your chapters; existing files there are yours to update if your edits change a listing. Run `code/run_all.sh chNN` for your chapters before finishing; everything must pass.
 - **Length:** add what the criteria require, and cut what filler removal and de-duplication allow. Do not pad.
 - Do NOT run `mdbook build` into the repo's `book/`. Do not commit.
 
