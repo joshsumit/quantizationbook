@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="666" height="272" viewBox="0 0 666 272" role="img" aria-labelledby="title description">
+  <title id="title">Figure 8.1: Side-by-side QDQ and QOperator graphs for a Linear1 and ReLU block.</title>
+  <desc id="description">Side-by-side QDQ and QOperator graphs for a Linear1 and ReLU block.</desc>
+  <rect width="666" height="272" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">QDQ form (ONNX)                                QOperator form (TFLite)</text>
+    <text x="20" y="63.0" xml:space="preserve">x_q (UINT8) --DQ(0.0290196, 79)--+              x_q, w_q, b_q</text>
+    <text x="20" y="81.5" xml:space="preserve">w_q (INT8)  --DQ(S_w1[n], 0, axis=0)--+              |</text>
+    <text x="20" y="100.0" xml:space="preserve">b_q (INT32) --DQ(S_x*S_w1[n], 0)--+   |         FULLY_CONNECTED</text>
+    <text x="20" y="118.5" xml:space="preserve">                                  v   v           inputs carry (S, Z) on tensors</text>
+    <text x="20" y="137.0" xml:space="preserve">                               Gemm (float)       fused_activation = RELU</text>
+    <text x="20" y="155.5" xml:space="preserve">                                  |                     |</text>
+    <text x="20" y="174.0" xml:space="preserve">                               Relu (float)       h_q (S = 0.0891, Z = 0)</text>
+    <text x="20" y="192.5" xml:space="preserve">                                  |</text>
+    <text x="20" y="211.0" xml:space="preserve">                               Q(0.0891, 0)</text>
+    <text x="20" y="229.5" xml:space="preserve">                                  |</text>
+    <text x="20" y="248.0" xml:space="preserve">                               h_q (UINT8)</text>
+  </g>
+</svg>

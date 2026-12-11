@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="626" height="143" viewBox="0 0 626 143" role="img" aria-labelledby="title description">
+  <title id="title">Figure 12.1: Activation and weight observer locations on the fused Linear1, ReLU, and Linear2 block.</title>
+  <desc id="description">Activation and weight observer locations on the fused Linear1, ReLU, and Linear2 block.</desc>
+  <rect width="626" height="143" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">            obs_x                      obs_h                         obs_y</text>
+    <text x="20" y="44.5" xml:space="preserve">              |                          |                             |</text>
+    <text x="20" y="63.0" xml:space="preserve">  x (FP32) --[Q]--&gt; [ Linear1 + ReLU (fused) ] --&gt; h --&gt; [ Linear2 ] --&gt; y</text>
+    <text x="20" y="81.5" xml:space="preserve">                          |                                  |</text>
+    <text x="20" y="100.0" xml:space="preserve">                    obs_W1 (per-channel,               obs_W2 (per-channel,</text>
+    <text x="20" y="118.5" xml:space="preserve">                    axis 0, symmetric)                 axis 0, symmetric)</text>
+  </g>
+</svg>

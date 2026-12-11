@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="457" viewBox="0 0 600 457" role="img" aria-labelledby="title description">
+  <title id="title">Figure 25.1: Qualcomm QAIRT deployment pipeline from model quantization to a Hexagon context binary and runtime.</title>
+  <desc id="description">Qualcomm QAIRT deployment pipeline from model quantization to a Hexagon context binary and runtime.</desc>
+  <rect width="600" height="457" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> PyTorch / ONNX model (FP32)</text>
+    <text x="20" y="44.5" xml:space="preserve">        |</text>
+    <text x="20" y="63.0" xml:space="preserve">        v</text>
+    <text x="20" y="81.5" xml:space="preserve"> AIMET QuantSim ---------&gt; model.onnx + model.encodings</text>
+    <text x="20" y="100.0" xml:space="preserve"> (CLE, Seq MSE, AdaRound,        |</text>
+    <text x="20" y="118.5" xml:space="preserve">  LPBQ, QAT)                     v</text>
+    <text x="20" y="137.0" xml:space="preserve">                  qairt-converter (--quantization_overrides)</text>
+    <text x="20" y="155.5" xml:space="preserve">                                 |</text>
+    <text x="20" y="174.0" xml:space="preserve">                                 v</text>
+    <text x="20" y="192.5" xml:space="preserve">                  qairt-quantizer --------&gt; quantized .dlc</text>
+    <text x="20" y="211.0" xml:space="preserve">                                 |</text>
+    <text x="20" y="229.5" xml:space="preserve">                                 v</text>
+    <text x="20" y="248.0" xml:space="preserve">                  qnn-context-binary-generator (HTP backend,</text>
+    <text x="20" y="266.5" xml:space="preserve">                  per-SoC config: dsp_arch, vtcm_mb, O)</text>
+    <text x="20" y="285.0" xml:space="preserve">                                 |</text>
+    <text x="20" y="303.5" xml:space="preserve">                                 v</text>
+    <text x="20" y="322.0" xml:space="preserve">                  context binary (.bin) for one Hexagon arch</text>
+    <text x="20" y="340.5" xml:space="preserve">                                 |</text>
+    <text x="20" y="359.0" xml:space="preserve">          +----------------------+----------------------+</text>
+    <text x="20" y="377.5" xml:space="preserve">          v                      v                      v</text>
+    <text x="20" y="396.0" xml:space="preserve">     qnn-net-run          application via        Genie (LLMs)</text>
+    <text x="20" y="414.5" xml:space="preserve">     (test, profile)      QNN / QAIRT API,</text>
+    <text x="20" y="433.0" xml:space="preserve">                          LiteRT, ExecuTorch</text>
+  </g>
+</svg>

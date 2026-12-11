@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 190">
+  <rect width="760" height="190" fill="#ffffff"/>
+  <g stroke="#111111" stroke-width="2">
+    <rect x="70" y="45" width="30" height="66" fill="#eeeeee"/>
+    <rect x="100" y="45" width="180" height="66" fill="#dddddd"/>
+    <rect x="280" y="45" width="410" height="66" fill="#cccccc"/>
+  </g>
+  <g fill="#111111" font-family="Arial, Helvetica, sans-serif" text-anchor="middle">
+    <text x="85" y="83" font-size="16">s</text>
+    <text x="190" y="83" font-size="17">Exponent E</text>
+    <text x="485" y="83" font-size="17">Mantissa m</text>
+    <text x="85" y="142" font-size="14">1 bit</text>
+    <text x="190" y="142" font-size="14">8 bits</text>
+    <text x="485" y="142" font-size="14">23 bits</text>
+    <text x="380" y="25" font-size="16">FP32: 32-bit floating-point layout</text>
+  </g>
+</svg>

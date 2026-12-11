@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 240">
+  <rect width="820" height="240" fill="#ffffff"/>
+  <g fill="#111111" font-family="Arial, Helvetica, sans-serif">
+    <text x="35" y="38" font-size="18">Eight codes divide the interval into seven equal steps</text>
+    <text x="60" y="93" font-size="14">Codes</text>
+    <text x="60" y="188" font-size="14">Real interval</text>
+    <text x="90" y="128" font-size="14">r_min</text>
+    <text x="685" y="128" font-size="14">r_max</text>
+    <text x="285" y="219" font-size="14">7 steps of size (r_max - r_min) / 7</text>
+  </g>
+  <g stroke="#111111" stroke-width="2">
+    <line x1="130" y1="100" x2="710" y2="100"/>
+    <line x1="130" y1="180" x2="710" y2="180"/>
+    <path d="M 130 90 v20 M 213 90 v20 M 296 90 v20 M 379 90 v20 M 462 90 v20 M 545 90 v20 M 628 90 v20 M 710 90 v20"/>
+    <path d="M 130 170 v20 M 213 170 v20 M 296 170 v20 M 379 170 v20 M 462 170 v20 M 545 170 v20 M 628 170 v20 M 710 170 v20"/>
+  </g>
+  <g fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="13" text-anchor="middle">
+    <text x="130" y="78">0</text><text x="213" y="78">1</text><text x="296" y="78">2</text><text x="379" y="78">3</text>
+    <text x="462" y="78">4</text><text x="545" y="78">5</text><text x="628" y="78">6</text><text x="710" y="78">7</text>
+  </g>
+</svg>

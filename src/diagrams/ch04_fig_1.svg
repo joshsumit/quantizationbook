@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="626" height="124" viewBox="0 0 626 124" role="img" aria-labelledby="title description">
+  <title id="title">Figure 4.1: Affine mapping of real values to UINT8 codes, with zero at code 79.</title>
+  <desc id="description">Affine mapping of real values to UINT8 codes, with zero at code 79.</desc>
+  <rect width="626" height="124" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> real r:      -2.2925            0.0                                 5.1075</text>
+    <text x="20" y="44.5" xml:space="preserve">                 |                |                                    |</text>
+    <text x="20" y="63.0" xml:space="preserve"> code q:        [0] ----------&gt; [79] -------------------------------&gt; [255]</text>
+    <text x="20" y="81.5" xml:space="preserve">                 |&lt;- 79 steps -&gt;|&lt;------------- 176 steps ------------&gt;|</text>
+    <text x="20" y="100.0" xml:space="preserve">               q_min             Z                                   q_max</text>
+  </g>
+</svg>

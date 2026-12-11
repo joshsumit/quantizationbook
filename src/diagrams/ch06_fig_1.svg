@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="235" viewBox="0 0 600 235" role="img" aria-labelledby="title description">
+  <title id="title">Figure 6.1: Quantization error sawtooth inside the representable range and growing clipping error beyond the range.</title>
+  <desc id="description">Quantization error sawtooth inside the representable range and growing clipping error beyond the range.</desc>
+  <rect width="600" height="235" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> error eps = r_hat - r</text>
+    <text x="20" y="44.5" xml:space="preserve">     ^</text>
+    <text x="20" y="63.0" xml:space="preserve">+S/2 |   /|  /|  /|  /|  /|  /|  /|</text>
+    <text x="20" y="81.5" xml:space="preserve">     |  / | / | / | / | / | / | / |</text>
+    <text x="20" y="100.0" xml:space="preserve">   0 +-/--|/--|/--|/--|/--|/--|/--|-------------------------&gt; r</text>
+    <text x="20" y="118.5" xml:space="preserve">     |/   |   |   |   |   |   |   |\</text>
+    <text x="20" y="137.0" xml:space="preserve">-S/2 |                             | \</text>
+    <text x="20" y="155.5" xml:space="preserve">     |                             |  \   clipping: error grows</text>
+    <text x="20" y="174.0" xml:space="preserve">     |&lt;-------- rounding ---------&gt;|   \  with distance beyond r_max</text>
+    <text x="20" y="192.5" xml:space="preserve">     |      |eps| &lt;= S/2           |    \</text>
+    <text x="20" y="211.0" xml:space="preserve">                                 r_max</text>
+  </g>
+</svg>

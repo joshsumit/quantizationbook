@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="346" viewBox="0 0 600 346" role="img" aria-labelledby="title description">
+  <title id="title">Figure 7.1: Two-layer quantized network showing UINT8 inputs, INT8 weights, INT32 accumulators, and output domains.</title>
+  <desc id="description">Two-layer quantized network showing UINT8 inputs, INT8 weights, INT32 accumulators, and output domains.</desc>
+  <rect width="600" height="346" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> x   UINT8 [T, 512]    S = 0.0290196, Z = 79</text>
+    <text x="20" y="44.5" xml:space="preserve"> |</text>
+    <text x="20" y="63.0" xml:space="preserve"> v</text>
+    <text x="20" y="81.5" xml:space="preserve"> Linear1   W1: INT8 [256, 512], one scale per row, Z = 0</text>
+    <text x="20" y="100.0" xml:space="preserve"> |         INT32 accumulator [T, 256]</text>
+    <text x="20" y="118.5" xml:space="preserve"> v</text>
+    <text x="20" y="137.0" xml:space="preserve"> convert to 8 bits (Chapter 9), ReLU</text>
+    <text x="20" y="155.5" xml:space="preserve"> |</text>
+    <text x="20" y="174.0" xml:space="preserve"> h   UINT8 [T, 256]    S = 0.0891, Z = 0</text>
+    <text x="20" y="192.5" xml:space="preserve"> |</text>
+    <text x="20" y="211.0" xml:space="preserve"> v</text>
+    <text x="20" y="229.5" xml:space="preserve"> Linear2   W2: INT8 [64, 256], one scale per row, Z = 0</text>
+    <text x="20" y="248.0" xml:space="preserve"> |         INT32 accumulator [T, 64]</text>
+    <text x="20" y="266.5" xml:space="preserve"> v</text>
+    <text x="20" y="285.0" xml:space="preserve"> convert to 8 bits (Chapter 9)</text>
+    <text x="20" y="303.5" xml:space="preserve"> |</text>
+    <text x="20" y="322.0" xml:space="preserve"> y   INT8 [T, 64]      S = 0.05, Z = -4</text>
+  </g>
+</svg>

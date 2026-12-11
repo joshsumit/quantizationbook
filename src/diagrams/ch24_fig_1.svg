@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="799" height="217" viewBox="0 0 799 217" role="img" aria-labelledby="title description">
+  <title id="title">Figure 24.1: Escalation ladder of quantization methods ordered by cost and failure pattern.</title>
+  <desc id="description">Escalation ladder of quantization methods ordered by cost and failure pattern.</desc>
+  <rect width="799" height="217" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> cost      rung                                              fixes, by pattern name</text>
+    <text x="20" y="44.5" xml:space="preserve">  low   1  RTN / plain PTQ, per-channel weights               (baseline)</text>
+    <text x="20" y="63.0" xml:space="preserve">   |    2  better observer, recalibration, domain data        Tail Clipping, Calibration Drift</text>
+    <text x="20" y="81.5" xml:space="preserve">   |    3  finer granularity: per-token, per-group, blocks    Rounding Noise, Resolution Collapse</text>
+    <text x="20" y="100.0" xml:space="preserve">   |    4  equivalence transforms: CLE, SmoothQuant,          Resolution Collapse</text>
+    <text x="20" y="118.5" xml:space="preserve">   |       rotation; or a float grid (FP8) if native</text>
+    <text x="20" y="137.0" xml:space="preserve">   |    5  output-aware rounding: AdaRound, GPTQ, AWQ         Rounding Noise at 4 bits</text>
+    <text x="20" y="155.5" xml:space="preserve">   |    6  mixed precision from a sensitivity sweep           Concentrated Sensitivity</text>
+    <text x="20" y="174.0" xml:space="preserve">   v    7  QAT (distillation-based for LLMs)                  Broad Sensitivity</text>
+    <text x="20" y="192.5" xml:space="preserve">  high  8  change format: more bits, or a different scheme</text>
+  </g>
+</svg>

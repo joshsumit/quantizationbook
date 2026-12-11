@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="666" height="531" viewBox="0 0 666 531" role="img" aria-labelledby="title description">
+  <title id="title">Figure 16.1: Decision tree for diagnosing model accuracy and performance failures.</title>
+  <desc id="description">Decision tree for diagnosing model accuracy and performance failures.</desc>
+  <rect width="666" height="531" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">Quantized model misses its target</text>
+    <text x="20" y="44.5" xml:space="preserve">|</text>
+    <text x="20" y="63.0" xml:space="preserve">+-- Slower than expected? ---&gt; profile kernels (step 2)</text>
+    <text x="20" y="81.5" xml:space="preserve">|     +-- float kernels between INT8 kernels ............. Silent Fallback</text>
+    <text x="20" y="100.0" xml:space="preserve">|     +-- separate conv / BN / activation, extra Q-DQ .... Fusion Loss</text>
+    <text x="20" y="118.5" xml:space="preserve">|     +-- low-bit weights slow at large batch .......... Dequantization Overhead</text>
+    <text x="20" y="137.0" xml:space="preserve">|</text>
+    <text x="20" y="155.5" xml:space="preserve">+-- Less accurate?</text>
+    <text x="20" y="174.0" xml:space="preserve">      |</text>
+    <text x="20" y="192.5" xml:space="preserve">      +-- only on production traffic (step 7) ............ Calibration Drift</text>
+    <text x="20" y="211.0" xml:space="preserve">      |</text>
+    <text x="20" y="229.5" xml:space="preserve">      +-- simulated model accurate, deployed model not (steps 2-3)</text>
+    <text x="20" y="248.0" xml:space="preserve">      |     +-- constant offsets, sign flips, wrong rows ... implementation bug</text>
+    <text x="20" y="266.5" xml:space="preserve">      |     +-- rare, very large, input-dependent errors ... Numerical Overflow</text>
+    <text x="20" y="285.0" xml:space="preserve">      |     +-- frozen scales fit a different graph ........ Graph Mismatch</text>
+    <text x="20" y="303.5" xml:space="preserve">      |</text>
+    <text x="20" y="322.0" xml:space="preserve">      +-- simulated model also inaccurate (steps 4-6)</text>
+    <text x="20" y="340.5" xml:space="preserve">            per-layer SQNR and bisection, then at the worst layers:</text>
+    <text x="20" y="359.0" xml:space="preserve">            +-- saturation far above nominal ............... Tail Clipping</text>
+    <text x="20" y="377.5" xml:space="preserve">            +-- outlier ratio &gt; 10, few codes in use ....... Resolution Collapse</text>
+    <text x="20" y="396.0" xml:space="preserve">            +-- code blocks unused, no single outlier .... Distribution Mismatch</text>
+    <text x="20" y="414.5" xml:space="preserve">            +-- SQNR near S^2/12, no saturation ............ Rounding Noise</text>
+    <text x="20" y="433.0" xml:space="preserve">            +-- SQNR falls with depth ..... Cumulative Rounding Noise</text>
+    <text x="20" y="451.5" xml:space="preserve">            +-- SQNR drops at adds and concats .......... Merge Scale Mismatch</text>
+    <text x="20" y="470.0" xml:space="preserve">            then the sensitivity profile (step 8):</text>
+    <text x="20" y="488.5" xml:space="preserve">            +-- a few layers dominate ................ Concentrated Sensitivity</text>
+    <text x="20" y="507.0" xml:space="preserve">            +-- loss spread across layers .................. Broad Sensitivity</text>
+  </g>
+</svg>

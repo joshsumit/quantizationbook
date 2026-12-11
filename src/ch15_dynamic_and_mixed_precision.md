@@ -1,0 +1,389 @@
+# Chapter 15: Dynamic Quantization and Mixed Precision
+
+Chapters 12 to 14 produced statically quantized models with scales fixed
+before inference. Dynamic quantization computes activation scales from each
+input, while mixed precision assigns different bit widths to different
+layers. By the end of this chapter, the reader can compare the runtime costs
+of dynamic scales, measure layer sensitivity, and turn the results into a
+precision assignment.
+
+## Dynamic Quantization
+
+**Dynamic quantization** keeps weight quantization static and computes activation quantization parameters at inference time from the values actually present. Before each quantized matrix multiply, the runtime reduces the incoming activation tensor to a statistic, usually its absolute maximum (absmax, Chapter 5) or its minimum and maximum, derives \\(S\\) and \\(Z\\) from it, quantizes the tensor and runs the integer kernel. The scale can cover the whole tensor, or one row per token, which Chapter 5 called per-token granularity.
+
+Because the scale comes from the current input, an input whose activations peak at 3.0 gets a grid over \\([-3.0, 3.0]\\) and one that peaks at 8.0 gets a wider grid. Neither input is clipped and neither shares its resolution with the other. No calibration set is needed for activations, so the range-estimation problems of Chapter 12 disappear. The price is runtime work and the loss of the constant-folding that static scales allow.
+
+| Property | Static quantization | Dynamic quantization |
+|---|---|---|
+| Weight parameters | Fixed before deployment | Fixed before deployment |
+| Activation parameters | Fixed by calibration or QAT, stored as constants | Computed from each input at runtime |
+| Calibration data for activations | Required | Not required |
+| Range statistic at inference | None | One reduction per quantized activation |
+| Inputs outside the calibrated range | Clipped | Covered by their own scale |
+| Requantization between layers | INT32 → INT8 with constant multipliers (Chapter 9) | Usually INT32 → float, then re-quantized by the next layer |
+| Typical granularity | Per-tensor activations | Per-tensor or per-token activations |
+
+*Table 15.1 — Static and dynamic activation quantization.*
+
+Table 15.1 shows the runtime trade: static scales allow constant
+requantization, while dynamic scales require a reduction on each input.
+The requantization row explains the difference: static scales let the current
+epilogue prepare INT8 for the next layer, while dynamic scales require the
+next layer to compute its scale from a complete input.
+
+### The Runtime Sequence
+
+Each dynamically quantized linear layer runs five steps:
+
+1. **Reduce.** Compute the absmax or min/max of the input activation, per tensor or per row.
+2. **Derive parameters.** Compute \\(S\\) (and \\(Z\\) for asymmetric grids) from the statistic.
+3. **Quantize.** Convert the activation to INT8 with those parameters.
+4. **Multiply.** Run the INT8 GEMM with INT32 accumulation (Chapter 7).
+5. **Rescale.** Multiply the accumulator by \\(S_x S_w\\) in the epilogue and write the output, usually in FP16 or FP32.
+
+Steps 1 to 3 are the overhead. Step 1 must see the entire row or tensor before step 3 can start, so an unfused implementation reads the activation once for the reduction and again for the quantization.
+
+### Per-Token Dynamic Quantization
+
+Per-token scales are the form that large language models use, and a two-token example shows why. Take the activation rows
+
+\\[
+x_0 = (0.5,\; -1.2,\; 0.3,\; 0.8), \qquad x_1 = (12.0,\; -3.0,\; 6.5,\; 1.0).
+\\]
+
+One symmetric INT8 scale for the whole tensor is \\(12.0/127 = 0.09449\\). Token 0 then quantizes to the codes \\((5, -13, 3, 8)\\) and reaches an SQNR (Chapter 6) of only 28.1 dB, because its values use a tenth of the grid. Per-token scales give token 0 its own \\(S_0 = 1.2/127 = 0.009449\\), its codes become \\((53, -127, 32, 85)\\), and its SQNR rises to 51.8 dB. Token 1 keeps \\(S_1 = 0.09449\\) and its 49.0 dB.
+
+Per-token activation scales combine with per-channel weight scales at no extra cost inside the GEMM. Output element \\((t, j)\\) is the dot product of token row \\(t\\) and weight row \\(j\\), and both scales factor out of it:
+
+\\[
+y_{tj} = S_t\, S_{w,j} \sum_i q_{x,ti}\, q_{w,ji}.
+\\]
+
+The integer kernel computes the INT32 accumulator, and the epilogue (Chapter
+10) multiplies it by the outer product of the token-scale vector and the
+channel-scale vector. Continue the example with one weight row
+\\(w = (0.21, -0.05, 0.40, -0.33)\\), quantized with
+\\(S_w = 0.40/127 = 0.0031496\\) to codes \\((67, -16, 127, -105)\\).
+Token 0's accumulator is 722, so
+\\(y_0 = 722 \times 0.009449 \times 0.0031496 = 0.02149\\), against the
+float result 0.02100. High input SQNR does not bound relative output error:
+this dot product has cancellation, so small absolute rounding errors are
+large relative to its small result (Chapter 6). Token 1's accumulator is
+16,629, so \\(y_1 = 4.9488\\), against 4.9400. Listing 15.1 implements the
+per-token path in NumPy.
+
+```python
+import numpy as np
+
+def quantize_per_token(x):
+    """Symmetric INT8, one scale per row (token). x: [tokens, in]."""
+    s = np.abs(x).max(axis=1, keepdims=True) / 127.0
+    s = np.where(s == 0, 1.0, s)                      # all-zero rows
+    q = np.clip(np.round(x / s), -127, 127).astype(np.int8)
+    return q, s                                       # s: [tokens, 1]
+
+def quantize_per_channel(w):
+    """Symmetric INT8 weights, one scale per output channel. w: [out, in]."""
+    s = np.abs(w).max(axis=1, keepdims=True) / 127.0
+    return np.clip(np.round(w / s), -127, 127).astype(np.int8), s
+
+def w8a8_dynamic_linear(x, w_q, s_w):
+    x_q, s_x = quantize_per_token(x)                  # steps 1-3
+    acc = x_q.astype(np.int32) @ w_q.astype(np.int32).T   # step 4: INT32
+    return acc * s_x * s_w.T
+```
+
+*Listing 15.1 — Per-token dynamic activation quantization with per-channel weights (W8A8). Full code: `code/ch15/per_token_dynamic.py`.*
+
+### Runtime Implementations
+
+PyTorch and ONNX Runtime illustrate two dynamic paths. PyTorch's eager-mode
+`quantize_dynamic` replaces `nn.Linear` and `nn.LSTM` modules with dynamic
+versions that hold prepacked INT8 weights (per-tensor symmetric by default)
+and quantize each input to UINT8 per tensor at call time. ONNX Runtime's
+`quantize_dynamic` rewrites an ONNX model so that each MatMul is preceded by
+a `DynamicQuantizeLinear` node, which computes
+\\(x_{\min} = \min(0, \min x)\\),
+\\(x_{\max} = \max(0, \max x)\\),
+\\(S = (x_{\max} - x_{\min})/255\\), and
+\\(Z = \\mathrm{round}(-x_{\min}/S)\\), then emits UINT8 for `MatMulInteger`
+and a float rescale. ONNX Runtime's CPU graph optimizer can fuse that chain
+into `DynamicQuantizeMatMul`. Listing 15.2 shows both entry points.
+
+PyTorch marks `torch.ao.quantization.quantize_dynamic` for migration to
+torchao's `quantize_` API. For supported linear layers, the corresponding
+W8A8 configuration is `Int8DynamicActivationInt8WeightConfig`; the example
+uses the older API to show the established eager workflow.
+
+```python
+import torch
+from torch.ao.quantization import quantize_dynamic
+
+model = build_model().eval()
+model_int8 = quantize_dynamic(
+    model,
+    {torch.nn.Linear, torch.nn.LSTM},   # module types to replace
+    dtype=torch.qint8,
+)
+with torch.no_grad():
+    y = model_int8(torch.randn(8, 128, 768))
+
+# ONNX Runtime: inserts DynamicQuantizeLinear + MatMulInteger per MatMul
+from onnxruntime.quantization import quantize_dynamic as ort_quantize_dynamic
+from onnxruntime.quantization import QuantType
+
+ort_quantize_dynamic(
+    "model.onnx", "model.int8.onnx", weight_type=QuantType.QInt8
+)
+```
+
+*Listing 15.2 — Dynamic quantization in PyTorch and ONNX Runtime. Full code: `code/ch15/quantize_dynamic.py`.*
+
+> **Hardware note:** PyTorch's dynamic linear module calls its x86 kernel with `reduce_range=True`, so activations use the 7-bit range \\([0, 127]\\). Chapter 11 showed why: pairs of full-range UINT8 × INT8 products overflow the saturating INT16 lanes of `vpmaddubsw`, and 7-bit activations keep every pair sum within INT16.
+
+One large-language-model serving path uses W8A8 with per-token dynamic
+activations and per-channel static weights, as in Listing 15.1, and fuses
+quantization into the operator that produces the activation. RMSNorm (root
+mean square normalization, which scales each token vector by its
+root-mean-square magnitude; Chapter 17) already reduces over a token row, so
+a fused RMSNorm-and-quantize kernel can compute the absmax in the same pass
+and write INT8 directly. The GEMM epilogue applies the outer-product rescale.
+During **prefill**, the initial pass over prompt tokens, per-token scales
+cover many rows; Chapter 17 describes the decode path. Some GPU backends also
+use dynamic per-row FP8 activations with FP8 tensor cores (Chapter 19).
+
+### The Cost of Dynamic Scales
+
+The overhead of steps 1 to 3 depends on whether they are fused. Consider a
+prefill input of 2048 tokens with hidden size 4096 entering a 4096×4096 linear
+layer. The GEMM performs
+\\(2048 \times 4096 \times 4096 = 34.4 \times 10^9\\) MACs, or
+\\(68.7 \times 10^9\\) operations at two operations per MAC. At the H100's
+dense INT8 rate of about 1,979 TOP/s (Chapter 1), that is 34.7 µs. An
+unfused path reads the FP16 activation once for reduction and again for
+quantization (2 × 16 MiB), writes the INT8 copy (8 MiB), and writes one
+FP32 scale per token (8 KiB): about 40 MiB, or 42.0 MB. At 3.35 TB/s, the
+traffic takes 12.5 µs, about 36% of the peak-rate GEMM time. This roofline
+comparison is an upper-bound estimate when the real GEMM runs below peak;
+the quantization pass can also fall below peak bandwidth, so measure both
+kernels before treating the ratio as a latency prediction. Fusion removes
+the separate activation reads and write when the producing operator can emit
+the quantized output. For one decode
+token the activation is 8 KiB, so launch and reduction latency can dominate
+the traffic time.
+
+### When to Use Dynamic Quantization
+
+Dynamic activation quantization fits three situations. The first is when no representative calibration data exists, or production inputs vary in ways no fixed range covers, such as text whose length and topic change the activation statistics. The second is when ranges vary strongly from token to token within one input, the situation per-token scales were built for and the one that transformer activations exhibit (Chapter 17). The third is when weight memory dominates the cost and the activation path is a small part of it, as in LSTM and transformer encoders on CPUs, where dynamic quantization of the linear layers gives most of the available speedup with no calibration step at all.
+
+Static scales remain the better choice when the activation ranges are stable and the target is a fixed-function accelerator. Most NPUs and DSPs support only static activation scales, because their pipelines chain INT8 layers with constant requantization multipliers and have no fast path for a per-input reduction. QAT pairs naturally with static scales, since it trains the model against fixed grids; a QAT model can run with dynamic scales, but it then sees grids it was not trained for.
+
+## Mixed Precision
+
+Layers differ in how quantization affects the task metric. **Mixed precision**
+assigns each layer its own bit width. Outlier-heavy tensors (Chapter 13) can
+need a finer grid, and the first and last layers can be sensitive for
+distributional and downstream reasons: the first layer sees the model's raw
+input distribution, while the last layer directly sets the output logits
+with no later layer to transform its error. A small channel count can also
+make a per-tensor weight scale coarse. Chapter 6 shows that expected dot
+product SQNR under independent rounding error does not depend on reduction
+length \\(K\\), so short reductions alone do not explain this sensitivity.
+
+### Sensitivity Analysis
+
+**Sensitivity analysis** measures how much each layer contributes to the quantization loss, and it is the input to every mixed-precision decision. The standard procedure quantizes one layer at a time:
+
+1. **Baseline.** Evaluate the float model on a validation set and record the task metric.
+2. **Sweep.** For each layer \\(i\\), quantize only layer \\(i\\) (its weights and its input activation) and keep every other layer in float. Evaluate and record the drop \\(\Delta_i\\).
+3. **Rank.** Sort the layers by \\(\Delta_i\\), largest first.
+4. **Select.** Keep the layers whose \\(\Delta_i\\) exceeds a per-layer threshold in higher precision, and quantize the rest.
+5. **Validate.** Quantize the selected set together and measure the combined drop.
+
+Task-metric differences from the same validation examples are paired, but
+small observed drops can still be sampling noise. Use a paired output proxy,
+such as same-example logit KL or the same-input prediction disagreement rate,
+to rank layers, then
+evaluate the selected model on held-out examples with the uncertainty
+procedure in Chapter 16. An individual drop of a few hundredths of an
+accuracy point is not resolved without a confidence interval or paired test.
+
+Table 15.2 gives illustrative per-layer drops for a 12-layer network.
+
+| Layer | Accuracy drop when quantized alone (points) |
+|---|---:|
+| 1 | 2.30 |
+| 2 | 0.05 |
+| 3 | 0.08 |
+| 4 | 0.04 |
+| 5 | 0.07 |
+| 6 | 1.80 |
+| 7 | 0.03 |
+| 8 | 0.06 |
+| 9 | 0.09 |
+| 10 | 0.04 |
+| 11 | 0.07 |
+| 12 | 2.10 |
+
+*Table 15.2 — Illustrative single-layer accuracy drops for a 12-layer model.*
+
+The large drops identify layers 1, 6, and 12 for higher precision in this
+illustration. The smaller differences are examples for ranking, not
+statistically established effects; their use as a 0.1-point threshold does
+not make them reliable per-layer measurements.
+
+Step 5 is necessary because individual drops do not add. The twelve drops sum
+to 6.73 points, but quantizing all twelve layers together might cost 4.5
+points in this illustration because errors partly cancel; in another model
+the combined drop can exceed the sum because an early error propagates
+through later quantized layers (Chapter 9). The sum of individual drops is
+therefore an estimate without a guaranteed direction. The nine subthreshold
+drops sum to 0.53 points; the mixed model's measured drop and uncertainty
+interval determine whether the assignment meets its target.
+
+Listing 15.3 runs the sweep and a greedy assignment that uses its ranking. The `quantize_layer` and `restore_layer` callbacks swap one layer between its float and fake-quantized form.
+
+```python
+import torch
+
+@torch.no_grad()
+def sensitivity_sweep(model, layers, quantize_layer, restore_layer, evaluate):
+    """Quantize one layer at a time; return layers sorted by metric drop."""
+    baseline = evaluate(model)
+    drops = {}
+    for name in layers:
+        saved = quantize_layer(model, name)
+        drops[name] = baseline - evaluate(model)
+        restore_layer(model, name, saved)
+    return baseline, sorted(drops, key=drops.get, reverse=True)
+
+@torch.no_grad()
+def greedy_assign(model, ranked, quantize_layer, restore_layer, evaluate,
+                  baseline, budget):
+    """Quantize from least to most sensitive while the combined drop fits."""
+    kept_high_precision = []
+    for name in reversed(ranked):                  # least sensitive first
+        saved = quantize_layer(model, name)
+        if baseline - evaluate(model) > budget:
+            restore_layer(model, name, saved)
+            kept_high_precision.append(name)
+    return kept_high_precision
+```
+
+*Listing 15.3 — One-at-a-time sensitivity sweep and greedy cumulative assignment. Full code: `code/ch15/sensitivity.py`.*
+
+The sweep costs one evaluation per layer, so a 100-layer model needs 100
+evaluations. A paired output-divergence proxy over a fixed sample can screen
+the candidates; run it once per model, target precision, and backend.
+
+### Search Beyond One Layer at a Time
+
+The one-at-a-time sweep measures each layer in a float context, while deployment places it among other quantized layers. Two refinements address this.
+
+**Greedy cumulative search**, the second function in Listing 15.3, quantizes layers in order of increasing sensitivity and measures the combined model after each addition. A layer that pushes the combined drop over the budget goes back to high precision. Every decision therefore accounts for the interactions with the layers already quantized, at the cost of one evaluation per layer, the same as the sweep.
+
+**Hessian-aware methods** estimate the task-loss change with local curvature.
+The Hessian is the matrix of second derivatives of loss \\(L\\) with respect
+to a layer's flattened weights \\(w\\):
+\\(H = \\partial^2 L / \\partial w^2\\). Near a trained minimum, a small
+perturbation \\(\\Delta w\\) changes loss by approximately
+\\(\\tfrac{1}{2}\\Delta w^\\top H\\Delta w\\). The largest Hessian eigenvalue
+is the curvature along the steepest direction. HAWQ-V2 uses average
+curvature, \\(\\mathrm{Tr}(H_i)/n_i\\), where \\(n_i\\) is the number of
+weights in layer \\(i\\), times its quantization error
+\\(\\lVert Q(W_i)-W_i\\rVert^2\\). The matrix
+\\(\\mathbb{E}[xx^\\top]\\) used by AdaRound (Chapter 13) instead measures
+output-reconstruction curvature; Chapter 21 uses it for GPTQ.
+
+HAWQ-V3 assigns bit widths with an integer linear program: binary decision
+variables choose among discrete per-layer precisions while linear constraints
+enforce a size or latency budget. Hutchinson's estimator approximates the
+Hessian trace with random independent \\(\\pm1\\) entries in \\(v\\):
+\\[
+\\mathbb{E}[v^\\top H v]
+= \\mathbb{E}[\\mathrm{Tr}(Hvv^\\top)]
+= \\mathrm{Tr}(H\\mathbb{E}[vv^\\top])
+= \\mathrm{Tr}(H),
+\\]
+because \\(\\mathbb{E}[vv^\\top]=I\\). It uses Hessian-vector products from
+autograd rather than forming \\(H\\) directly. Listing 15.4 implements the
+estimate.
+
+```python
+import torch
+
+def hessian_trace(model, loss_fn, batch, params, num_samples=32):
+    """Hutchinson estimate of Tr(H) for the loss w.r.t. one layer's params."""
+    x, target = batch
+    loss = loss_fn(model(x), target)
+    grads = torch.autograd.grad(loss, params, create_graph=True)
+    total = 0.0
+    for _ in range(num_samples):
+        vs = [
+            torch.randint_like(p, 2) * 2.0 - 1.0 for p in params
+        ]  # Rademacher
+        hvs = torch.autograd.grad(
+            grads, params, grad_outputs=vs, retain_graph=True
+        )
+        total += sum((hv * v).sum() for hv, v in zip(hvs, vs)).item()
+    return total / num_samples
+
+def hawq_v2_sensitivity(trace, w, w_quant):
+    return trace / w.numel() * (w_quant - w).pow(2).sum().item()
+```
+
+*Listing 15.4 — Hutchinson Hessian-trace estimate and HAWQ-V2 layer sensitivity. Full code: `code/ch15/hawq_trace.py`.*
+
+The Hessian approach needs labeled data and backpropagation, but it scores every layer and every candidate bit width from one set of trace estimates, which makes it the practical choice when the search space is large: three candidate bit widths over 50 layers give \\(3^{50}\\) assignments, far beyond measurement. Hardware-aware searches such as HAQ (Wang et al., 2019) go further and feed latency and energy measured on a hardware simulator of the target back into the search loop.
+
+### Assigning Precisions
+
+A precision assignment costs model size, and the cost depends on the baseline it is compared with. For the 12-layer example with equal-sized layers, three FP16 layers and nine INT8 layers occupy \\(3 \times 2 + 9 \times 1 = 15\\) units against 12 for all-INT8, 24 for all-FP16 and 48 for all-FP32. The mixed model is 1.25 times the size of the fully quantized one, 1.6 times smaller than an FP16 baseline and 3.2 times smaller than an FP32 baseline.
+
+Each change of precision between adjacent layers is a boundary with its own cost, which Chapter 11 analyzed: a conversion kernel or epilogue, extra memory traffic in the wider format, and lost fusion across the boundary. Keeping layers 1, 6 and 12 in FP16 creates four transitions: after layer 1, before and after layer 6, and before layer 12. Group high-precision layers where possible, so that one pair of conversions covers several of them, and prefer layers at the ends of the network, where one of the two conversions is the model's own input or output conversion. Check the assignment against the target's capability envelope as well. A layer kept in FP16 on an accelerator that runs only INT8 executes on a different device, and that transfer costs far more than the conversion itself.
+
+## Choosing Among the Remedies
+
+The four ways of producing a quantized model in Part III differ in what they fix and what they cost.
+
+| Method | Fixes | Cost | Deployed form |
+|---|---|---|---|
+| PTQ (Chapters 12–13) | Models whose distributions fit the grid; repairable weight ranges | Minutes to hours of calibration, unlabeled data | Static |
+| Dynamic quantization | Activation ranges that vary across inputs or tokens | Runtime reduction per layer, float outputs between layers | Dynamic activations, static weights |
+| Mixed precision | Loss concentrated in a few layers | Sensitivity analysis, larger model, precision boundaries | Static or dynamic, per-layer precision |
+| QAT (Chapter 14) | Loss spread across many layers; low bit widths | Training pipeline, task data or teacher outputs, compute | Static |
+
+*Table 15.3 — Remedies for common quantization constraints.*
+
+Table 15.3 shows that the methods compose: a workflow can run PTQ, retain
+sensitive layers at higher precision, and apply QAT if remaining loss is
+distributed too broadly for mixed precision to address. Chapter 24 extends
+the comparison to transformer workloads.
+
+## Summary
+
+Dynamic quantization computes activation scales from each input at runtime,
+per tensor or per token, while weights stay statically quantized. It needs no
+activation calibration data and pays for runtime reductions and possible
+float outputs between layers. Per-token activation scales combine with
+per-channel weight scales in the GEMM epilogue. The unfused traffic estimate
+is about 36% of peak-rate GEMM time for the worked prefill example; it is an
+upper-bound comparison when the real GEMM runs below peak, not a measured
+latency ratio.
+
+Mixed precision gives each layer the precision it needs, and sensitivity analysis decides which layers need more. The one-at-a-time sweep ranks layers by their individual effect; because individual effects do not add, the combined assignment must be validated, and greedy cumulative search builds interactions into each decision. Hessian-based methods such as HAWQ estimate sensitivities analytically and make large bit-width searches tractable. Every precision boundary has the conversion cost of Chapter 11, so the assignment groups high-precision layers and respects the target's capabilities.
+
+Chapter 16 uses paired evaluation and per-layer statistics to diagnose where
+quantization degrades a model and which remedy fits.
+
+## Further Reading
+
+- Wang, K., Liu, Z., Lin, Y., Lin, J., Han, S. (2019). *HAQ: Hardware-Aware Automated Quantization with Mixed Precision*. CVPR.
+- Dong, Z., Yao, Z., Gholami, A., Mahoney, M. W., Keutzer, K. (2019). *HAWQ: Hessian AWare Quantization of Neural Networks with Mixed-Precision*. ICCV.
+- Dong, Z., et al. (2020). *HAWQ-V2: Hessian Aware trace-Weighted Quantization of Neural Networks*. NeurIPS.
+- Hutchinson, M. F. (1989). *A Stochastic Estimator of the Trace of the Influence Matrix for Laplacian Smoothing Splines*. *Communications in Statistics—Simulation and Computation*, 18(3). https://doi.org/10.1080/03610918908812806
+- Yao, Z., et al. (2021). *HAWQ-V3: Dyadic Neural Network Quantization*. ICML.
+- Wu, H., et al. (2020). *Integer Quantization for Deep Learning Inference: Principles and Empirical Evaluation*. arXiv:2004.09602.
+- ONNX. (2026). *ONNX Operator Specification*. Documentation.
+- PyTorch. (2026). *Quantization*. Documentation.
+- PyTorch. (2026). *First Quantization Example*. torchao Documentation.

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="619" height="198" viewBox="0 0 619 198" role="img" aria-labelledby="title description">
+  <title id="title">Figure 26.2: ONNX QDQ graph and TensorRT engine lowering for the two-layer quantized block.</title>
+  <desc id="description">ONNX QDQ graph and TensorRT engine lowering for the two-layer quantized block.</desc>
+  <rect width="619" height="198" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">ONNX graph (explicit Q/DQ):</text>
+    <text x="20" y="63.0" xml:space="preserve">  x --Q(Sx)--DQ(Sx)--+                       +--Q(Sh)--DQ(Sh)--+</text>
+    <text x="20" y="81.5" xml:space="preserve">                     |--MatMul1--Add--ReLU--|--MatMul2--Add--&gt; y</text>
+    <text x="20" y="100.0" xml:space="preserve">  W1 --Q(Sw1,axis0)--DQ--+                    W2 --Q(Sw2,axis0)--DQ--+</text>
+    <text x="20" y="137.0" xml:space="preserve">TensorRT engine after propagation and fusion:</text>
+    <text x="20" y="174.0" xml:space="preserve">  x -&gt; quantize -&gt; GEMM1 + bias + ReLU + requant -&gt; GEMM2 + bias -&gt; FP16 y</text>
+  </g>
+</svg>

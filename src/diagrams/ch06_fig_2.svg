@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="666" height="143" viewBox="0 0 666 143" role="img" aria-labelledby="title description">
+  <title id="title">Figure 6.2: Quantization and conversion errors propagating and accumulating across three network layers.</title>
+  <desc id="description">Quantization and conversion errors propagating and accumulating across three network layers.</desc>
+  <rect width="666" height="143" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> layer 1:  x --[quantize: +e1]--&gt; int matmul --[convert to 8 bits: +d1]--&gt; y1</text>
+    <text x="20" y="44.5" xml:space="preserve">                                                                               |</text>
+    <text x="20" y="63.0" xml:space="preserve"> layer 2:  y1 = signal + e1' + d1  --[quantize]--&gt; matmul --[convert: +d2]--&gt; y2</text>
+    <text x="20" y="81.5" xml:space="preserve">                                                                               |</text>
+    <text x="20" y="100.0" xml:space="preserve"> layer 3:  y2 = signal + e1'' + d1' + d2 + ...                                 v</text>
+    <text x="20" y="118.5" xml:space="preserve">           each layer transforms the errors it receives and adds its own</text>
+  </g>
+</svg>

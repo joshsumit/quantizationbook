@@ -1,1 +1,0 @@
-# Scale and Zero-Point

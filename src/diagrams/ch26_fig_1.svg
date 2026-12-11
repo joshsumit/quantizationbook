@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="328" viewBox="0 0 600 328" role="img" aria-labelledby="title description">
+  <title id="title">Figure 26.1: NVIDIA CNN and LLM deployment paths from ModelOpt through TensorRT and serving.</title>
+  <desc id="description">NVIDIA CNN and LLM deployment paths from ModelOpt through TensorRT and serving.</desc>
+  <rect width="600" height="328" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve">                    PyTorch or Hugging Face model (FP32/BF16)</text>
+    <text x="20" y="44.5" xml:space="preserve">                                    |</text>
+    <text x="20" y="63.0" xml:space="preserve">             +------------------+------------------+</text>
+    <text x="20" y="81.5" xml:space="preserve">             | CNN / vision     | LLM              |</text>
+    <text x="20" y="100.0" xml:space="preserve">             v                  v</text>
+    <text x="20" y="118.5" xml:space="preserve">       ModelOpt PTQ/QAT    ModelOpt PTQ</text>
+    <text x="20" y="137.0" xml:space="preserve">       Torch or ONNX       FP8/NVFP4/INT4/W4A8</text>
+    <text x="20" y="155.5" xml:space="preserve">             |                  |</text>
+    <text x="20" y="174.0" xml:space="preserve">       ONNX Q/DQ + casts  Hugging Face checkpoint</text>
+    <text x="20" y="192.5" xml:space="preserve">             |                  |</text>
+    <text x="20" y="211.0" xml:space="preserve">       TensorRT builder   TensorRT-LLM LLM API</text>
+    <text x="20" y="229.5" xml:space="preserve">             |                  |</text>
+    <text x="20" y="248.0" xml:space="preserve">       Engine (.plan)     Paged KV cache + batching</text>
+    <text x="20" y="266.5" xml:space="preserve">             |                  |</text>
+    <text x="20" y="285.0" xml:space="preserve">       Triton             trtllm-serve or Triton</text>
+    <text x="20" y="303.5" xml:space="preserve">             +---- CUDA libraries / tensor cores ----+</text>
+  </g>
+</svg>

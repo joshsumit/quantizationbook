@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="198" viewBox="0 0 600 198" role="img" aria-labelledby="title description">
+  <title id="title">Figure 14.1: QAT graph with fake-quant nodes on activations and trainable weights.</title>
+  <desc id="description">QAT graph with fake-quant nodes on activations and trainable weights.</desc>
+  <rect width="600" height="198" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> x --[FQ]--&gt; Linear1 + ReLU --[FQ]--&gt; Linear2 --[FQ]--&gt; y</text>
+    <text x="20" y="44.5" xml:space="preserve">                  ^                       ^</text>
+    <text x="20" y="63.0" xml:space="preserve">                [FQ]                    [FQ]</text>
+    <text x="20" y="81.5" xml:space="preserve">                  |                       |</text>
+    <text x="20" y="100.0" xml:space="preserve">            W1 (float latent,       W2 (float latent,</text>
+    <text x="20" y="118.5" xml:space="preserve">            per-channel S)          per-channel S)</text>
+    <text x="20" y="155.5" xml:space="preserve"> forward:  FQ(r) = S * (clamp(round(r/S) + Z, qmin, qmax) - Z)</text>
+    <text x="20" y="174.0" xml:space="preserve"> backward: straight-through estimator (next section)</text>
+  </g>
+</svg>

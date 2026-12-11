@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="143" viewBox="0 0 650 143" role="img" aria-labelledby="title description">
+  <title id="title">Figure 22.1: KIVI key and value cache layout with grouped quantization and an FP16 residual window.</title>
+  <desc id="description">KIVI key and value cache layout with grouped quantization and an FP16 residual window.</desc>
+  <rect width="650" height="143" fill="#ffffff"/>
+  <g fill="#111111" font-family="Courier New, Courier, monospace" font-size="13">
+    <text x="20" y="26.0" xml:space="preserve"> keys, one head:   tokens --&gt;</text>
+    <text x="20" y="44.5" xml:space="preserve">   channel 0   [ q q q ... q | q q q ... q | f f f f ]</text>
+    <text x="20" y="63.0" xml:space="preserve">   channel 1   [ q q q ... q | q q q ... q | f f f f ]     q = 2/4-bit code</text>
+    <text x="20" y="81.5" xml:space="preserve">   channel 2   [ q q q ... q | q q q ... q | f f f f ]     f = FP16 token</text>
+    <text x="20" y="100.0" xml:space="preserve">               &lt;-- 32-token scale group --&gt;  &lt;- FP16 residual window -&gt;</text>
+    <text x="20" y="118.5" xml:space="preserve"> values: one scale per token per 32 channels; quantize outside the FP16 window</text>
+  </g>
+</svg>
