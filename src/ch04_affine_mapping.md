@@ -791,16 +791,14 @@ S=\frac{5.1-(-5.1)}{255}
 
 The zero-point is set to 128, so code 128 represents real `0.0`.
 
-The grid is centered on zero in real-valued space, even though its integer codes are unsigned.
-
-There is a small numerical detail here. The code range has 255 intervals, so its mathematical midpoint is 127.5, not an integer. The calculation of the zero-point from the general formula involves rounding:
+The UINT8 code range has 255 intervals, so its midpoint is 127.5 rather than an integer. The general zero-point formula therefore involves rounding:
 
 \\[
 Z=\mathrm{round}\left(0-\frac{-5.1}{0.04}\right)
 =\mathrm{round}(127.5).
 \\]
 
-Under round-half-to-even, this gives 128. Floating-point evaluation can affect the result if the quotient falls slightly above or below the exact tie. Frameworks that require symmetric UINT8 quantization commonly set \\(Z=128\\) directly.
+Under round-half-to-even, this gives 128. With \\(S=0.04\\) and \\(Z=128\\), the reconstructed grid runs from \\(0.04(0-128)=-5.12\\) to \\(0.04(255-128)=5.08\\). Thus, the target range is symmetric, but the discrete grid is not exactly symmetric: it has 128 intervals below zero and 127 above. Floating-point evaluation can move the quotient slightly above or below the tie, so frameworks that require this UINT8 convention commonly set \\(Z=128\\) directly.
 
 The important point is that signedness describes the integer codes, while symmetry describes the real-valued grid. Neither determines the other.
 
@@ -1176,11 +1174,6 @@ This is the central idea behind treating quantization parameters as a contract. 
 
 PyTorch's eager `torch.ao.quantization.quantize_dynamic` API is marked for migration to torchao's `quantize_` API. Chapter 15 describes the legacy workflow and migration target.
 
-## 2. Summary
-
-I've made this point-wise rather than repeating the chapter as a long paragraph. Each point reinforces one important concept.
-
-```markdown
 ## Summary
 
 This chapter developed the affine mapping used to represent real-valued tensors with integer codes. The key concepts are:
