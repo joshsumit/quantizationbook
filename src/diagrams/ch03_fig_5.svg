@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 230" width="780" height="230" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif">
+  <rect width="780" height="230" fill="#ffffff" />
+
+
+  <text x="390" y="24" text-anchor="middle" font-size="14" font-weight="600" fill="#1e293b">
+    Shifted chosen grid [0.10, 0.85] — Real 0.00 falls outside and clips
+  </text>
+
+
+  <line x1="120" y1="44" x2="120" y2="178" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4,3" />
+  <text x="120" y="196" text-anchor="middle" font-size="11" font-weight="600" fill="#dc2626">Real 0.00 (off grid)</text>
+
+
+  <text x="88" y="68" text-anchor="end" font-size="12" font-weight="600" fill="#2563eb">Int code</text>
+  <text x="88" y="110" text-anchor="end" font-size="12" font-weight="600" fill="#0f172a">Real axis</text>
+
+
+  <line x1="95" y1="106" x2="745" y2="106" stroke="#cbd5e1" stroke-width="2" />
+
+
+  <rect x="105" y="96" width="80" height="20" fill="#fee2e2" opacity="0.9" />
+  <line x1="105" y1="106" x2="185" y2="106" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="5,3" />
+  <circle cx="120" cy="106" r="4" fill="#dc2626" />
+  <text x="120" y="138" text-anchor="middle" font-size="12" font-weight="700" fill="#dc2626">0.00</text>
+  <text x="145" y="75" text-anchor="middle" font-size="10.5" font-weight="600" fill="#dc2626">Clipped (&lt; 0.10)</text>
+  <text x="145" y="88" text-anchor="middle" font-size="9.5" fill="#b91c1c">maps to code 0</text>
+
+
+  <rect x="672.5" y="96" width="67.5" height="20" fill="#fee2e2" opacity="0.85" />
+  <line x1="672.5" y1="106" x2="740" y2="106" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="5,3" />
+  <text x="708" y="88" text-anchor="middle" font-size="10.5" font-weight="600" fill="#dc2626">Clipped (&gt; 0.85)</text>
+  <text x="708" y="132" text-anchor="middle" font-size="9.5" fill="#b91c1c">maps to code 3</text>
+
+
+  <line x1="185" y1="106" x2="672.5" y2="106" stroke="#0f172a" stroke-width="3" />
+
+
+  <line x1="185" y1="94" x2="185" y2="118" stroke="#0f172a" stroke-width="2" />
+  <circle cx="185" cy="106" r="5" fill="#2563eb" />
+  <text x="185" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#2563eb">0</text>
+  <text x="185" y="138" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">0.10</text>
+  <text x="185" y="154" text-anchor="middle" font-size="10" font-style="italic" fill="#475569">r<tspan dy="2" font-size="8" font-style="normal">min</tspan></text>
+
+
+  <line x1="347.5" y1="94" x2="347.5" y2="118" stroke="#0f172a" stroke-width="2" />
+  <circle cx="347.5" cy="106" r="5" fill="#2563eb" />
+  <text x="347.5" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#2563eb">1</text>
+  <text x="347.5" y="138" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">0.35</text>
+
+
+  <line x1="510" y1="94" x2="510" y2="118" stroke="#0f172a" stroke-width="2" />
+  <circle cx="510" cy="106" r="5" fill="#2563eb" />
+  <text x="510" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#2563eb">2</text>
+  <text x="510" y="138" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">0.60</text>
+
+
+  <line x1="672.5" y1="94" x2="672.5" y2="118" stroke="#0f172a" stroke-width="2" />
+  <circle cx="672.5" cy="106" r="5" fill="#2563eb" />
+  <text x="672.5" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#2563eb">3</text>
+  <text x="672.5" y="138" text-anchor="middle" font-size="13" font-weight="600" fill="#0f172a">0.85</text>
+  <text x="672.5" y="154" text-anchor="middle" font-size="10" font-style="italic" fill="#475569">r<tspan dy="2" font-size="8" font-style="normal">max</tspan></text>
+
+
+  <text x="266.25" y="96" text-anchor="middle" font-size="10" fill="#475569">Δ = 0.25</text>
+  <text x="428.75" y="96" text-anchor="middle" font-size="10" fill="#475569">Δ = 0.25</text>
+  <text x="591.25" y="96" text-anchor="middle" font-size="10" fill="#475569">Δ = 0.25</text>
+
+
+  <text x="390" y="218" text-anchor="middle" font-size="11.5" fill="#475569">
+    No code maps to 0.00; inputs in [0.00, 0.10) clip to r<tspan dy="2" font-size="9">min</tspan><tspan dy="-2"> (0.10) and reconstruct with a +0.10 bias.</tspan>
+  </text>
+</svg>

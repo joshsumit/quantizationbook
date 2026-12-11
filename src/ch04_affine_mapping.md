@@ -1,117 +1,384 @@
 # Chapter 4: The Affine Mapping: Scale and Zero-Point
 
-Chapter 3 laid integer codes onto the real line as a uniform grid. It showed that the step size of the grid trades range against resolution, that values outside the grid are clipped, and that an endpoint-aligned grid in general misses the value zero. It left one piece missing: a formula that maps real values to codes and back,
-with parameters a runtime can store and apply.
+Chapter 3 laid integer codes onto the real line as a uniform grid. It showed that grid step size trades range against resolution, that values outside the grid are clipped, and that a grid anchored to arbitrary endpoints often has no code for `0.0`. A runtime still needs a formula and saved parameters attached to each tensor—to map real values to codes and reconstruct them back.
 
-The **affine mapping** describes a uniform grid with two parameters, a
-real-valued **scale** and an integer **zero-point**, and defines quantization
-and dequantization in terms of them. This chapter derives both parameters
-from a range, follows the Part I example through exact-zero and
-asymmetric/symmetric mappings, and reads those parameters from a saved ONNX
-model.
+The **affine mapping** describes a uniform grid with two parameters, a real-valued **scale** and an integer **zero-point**, defining both quantization and dequantization from those two values. This chapter derives both parameters from a range, traces the Part I running example through exact-zero and asymmetric/symmetric mappings, and reads serialized parameters from a saved ONNX model.
 
 ## Scale and Zero-Point
 
-The **scale** \\(S\\) is the real-valued width of one step of the grid, the step size \\(\Delta\\) of Chapter 3 under its usual name. Given a real interval \\([r_{\min}, r_{\max}]\\) and an integer range \\([q_{\min}, q_{\max}]\\),
+Chapter 3 established that quantization places integer codes on a uniformly spaced grid along the real-number line. Two decisions are needed to define that grid completely:
+
+- **How far apart should the grid points be?**
+- **Where should the grid sit relative to real zero?**
+
+The **scale** \\(S\\) answers the first question. It is the real-valued width of one grid step—the step size \\(\Delta\\) introduced in Chapter 3, now given its standard name.
+
+The **zero-point** \\(Z\\) answers the second. It specifies which integer code represents real `0.0`.
+
+Both parameters are necessary. Knowing that consecutive codes are separated by \\(0.1\\), for example, tells us the spacing but not where the grid starts. One grid might have code 0 representing `0.0`, while another might have code 20 representing `0.0`. Both have the same spacing, but they represent different real values at each integer code.
+
+Together, scale and zero-point completely define the relationship between real values and integer codes.
+
+### Deriving the Scale
+
+Suppose we want to represent a real-valued range \\([r_{\min}, r_{\max}]\\) using integer codes from \\(q_{\min}\\) to \\(q_{\max}\\).
+
+The scale is chosen so that the available code range spans the real-valued range:
 
 \\[
 S = \frac{r_{\max} - r_{\min}}{q_{\max} - q_{\min}}.
 \\]
 
-The scale fixes grid spacing; the **zero-point** \\(Z\\) fixes its position by
-naming the integer code for real zero. Codes above \\(Z\\) represent positive
-values and codes below it represent negative ones, each one step of size
-\\(S\\) from its neighbors.
+The numerator is the width of the real-valued range, and the denominator is the number of intervals between the lowest and highest integer codes.
 
-To derive \\(Z\\), require that the lower end of the range map to the lowest code. If real \\(r\\) maps to code \\(r/S + Z\\) before rounding, then \\(q_{\min} = r_{\min}/S + Z\\), so
+For example, UINT8 provides 256 possible codes, from 0 to 255, but there are only 255 intervals between them. If the real-valued range has a width of 7.4, each interval must therefore represent \\(7.4/255\\) real-valued units.
+
+The scale is approximately \\(0.0290196\\). Moving one code upward changes the represented real value by approximately \\(0.0290196\\).
+
+A smaller scale means the grid points are closer together, giving finer resolution but covering a narrower real-valued range. A larger scale spreads the grid points farther apart, covering a wider range with less resolution.
+
+### Deriving the Zero-Point
+
+The scale tells us how far apart the grid points are, but we still need to decide which code represents real `0.0`.
+
+The zero-point \\(Z\\) provides that anchor. If \\(Z = 79\\), for example, code 79 represents real `0.0`, code 80 represents one step above real `0.0`, and code 78 represents one step below real `0.0` .
+
+To derive \\(Z\\), start with the lower endpoint of the real-valued range. We want \\(r_{\min}\\) to correspond to the lowest integer code \\(q_{\min}\\).
+
+Because each code represents one step of width \\(S\\), a real value \\(r\\) is located \\(r/S\\) steps away from real `0.0`. This step count is positive for positive values and negative for negative values.
+
+Before rounding the zero-point, the relationship between a real value and its code coordinate is therefore:
+
+\\[
+q = \frac{r}{S} + Z.
+\\]
+
+Here, \\(q\\) is temporarily treated as a continuous code coordinate. It does not have to be an integer yet.
+
+At the lower endpoint, the unrounded code coordinate must equal \\(q_{\min}\\):
+
+\\[
+q_{\min} = \frac{r_{\min}}{S} + Z.
+\\]
+
+Rearranging gives:
+
+\\[
+Z = q_{\min} - \frac{r_{\min}}{S}.
+\\]
+
+However, a zero-point must be an integer because it represents an actual integer code. We therefore round the result:
 
 \\[
 Z = \mathrm{round}\left(q_{\min} - \frac{r_{\min}}{S}\right).
 \\]
 
-Rounding \\(Z\\) to an integer places zero exactly on the grid and can shift
-each endpoint by up to half a step. The interval must contain zero, so
-implementations extend it with
-\\(r_{\min} \leftarrow \min(r_{\min},0)\\) and
-\\(r_{\max} \leftarrow \max(r_{\max},0)\\). A tensor whose values all lie in
-\\([0.5,3]\\) is therefore quantized over \\([0,3]\\). Implementations also
-clamp \\(Z\\) to \\([q_{\min},q_{\max}]\\) so it is a valid code. With
-\\(q_{\min}=0\\), as for unsigned formats, the formula reduces to
-\\(Z=\\mathrm{round}(-r_{\min}/S)\\); the general form handles signed codes.
+This formula places real zero on the nearest available integer code while keeping the grid spacing determined by \\(S\\).
+
+For unsigned formats, where \\(q_{\min} = 0\\), the formula simplifies to:
+
+\\[
+Z = \mathrm{round}\left(-\frac{r_{\min}}{S}\right).
+\\]
+
+Consider a real-valued range beginning at \\(-2.0\\), with a scale of \\(0.5\\), using UINT8:
+
+\\[
+Z = \mathrm{round}\left(-\frac{-2.0}{0.5}\right) = 4.
+\\]
+
+Code 4 therefore represents real `0.0`. Each code below 4 represents another half-step in the negative direction:
+
+| Integer code | Reconstructed real value |
+|---|---|
+| 0 | −2.0 |
+| 1 | −1.5 |
+| 2 | −1.0 |
+| 3 | −0.5 |
+| 4 | 0.0 |
+| 5 | 0.5 |
+| 6 | 1.0 |
+
+Notice what the zero-point accomplishes: it allows the grid to represent both negative and positive values while keeping real zero exactly on one of its points.
+
+The same formula works for signed formats. For INT8, \\(q_{\min} = -128\\), so the lowest code is not zero. The zero-point must account for this different integer starting position.
+
+### Why Rounding the Zero-Point Matters
+
+The calculated zero-point is not necessarily an integer. Rounding it to the nearest integer makes zero representable exactly, but it can slightly shift the grid relative to the original range boundaries.
+
+For example, suppose the calculated zero-point is \\(79.257\\). We must use \\(Z = 79\\), because there is no integer code 79.257.
+
+That small adjustment moves the grid by \\(0.257\\) of a step. The lower and upper reconstructed endpoints can consequently differ slightly from the original range boundaries.
+
+This is an intentional trade-off: **exact representation of zero takes priority over exact alignment of both range endpoints.** The running example later in this chapter demonstrates this shift numerically.
+
+Two practical guardrails are also important:
+
+- **Include zero in the range:** The zero-point calculation assumes that real `0.0` lies within the range. Implementations therefore expand the observed bounds when necessary:
+
+  \\[
+  r_{\min} \leftarrow \min(r_{\min}, 0), \qquad
+  r_{\max} \leftarrow \max(r_{\max}, 0).
+  \\]
+
+  For example, if a tensor contains only values between \\(0.5\\) and \\(3.0\\), the quantization range becomes \\([0, 3.0]\\). This ensures that zero has a valid code.
+
+- **Clamp \\(Z\\) to valid codes:** The rounded zero-point is clamped to \\([q_{\min}, q_{\max}]\\), ensuring that it always identifies a valid integer code.
+
+With these two parameters established, we can now define the actual operations that convert real values into integer codes and reconstruct them back.
+
 
 ## Quantize and Dequantize
 
-With \\(S\\) and \\(Z\\) fixed, **quantization** maps a real value to a code:
+With the scale \\(S\\) and zero-point \\(Z\\) established, we can now define the two operations that make affine quantization work: **quantization** and **dequantization**.
+
+Quantization converts a real-valued number into an integer code. Dequantization takes that integer code and reconstructs the corresponding real-valued grid point.
+
+These operations are two directions of the same mapping:
+
+- **Quantization:** Real value \\(\rightarrow\\) Integer code.
+- **Dequantization:** Integer code \\(\rightarrow\\) Reconstructed real value.
+
+### Quantization: Real Values to Integer Codes
+
+Quantization maps a real value \\(r\\) to an integer code \\(q\\):
 
 \\[
 q = \mathrm{clamp}\left(\mathrm{round}\left(\frac{r}{S}\right) + Z,\ q_{\min},\ q_{\max}\right).
 \\]
 
-Read from the inside out, \\(r/S\\) measures how many steps \\(r\\) lies from zero, rounding picks the nearest whole step, adding \\(Z\\) moves the count to the code that represents zero, and the clamp saturates codes that fall outside the format. The clamp follows the convention \\(\mathrm{clamp}(x, a, b) = \min(\max(x, a), b)\\), with the value first and the bounds after it, and \\(\mathrm{round}\\) is round half to even (Chapter 2). These conventions hold throughout the book and are recorded in Appendix C.
+The equation performs four operations in sequence:
 
-**Dequantization** maps a code back to a real value:
+1. **Divide by the scale:** Calculate \\(r/S\\). This expresses the real value as a signed number of grid steps relative to real `0.0`. For example, if \\(r/S = 3.6\\), the value is 3.6 steps above real `0.0`; if \\(r/S = -2.4\\), it is 2.4 steps below it.
+
+2. **Round to the nearest integer:** A code must identify an actual grid point, not a fractional position between two codes. Rounding converts the fractional step count to the nearest integer step count. This is where the original real value is approximated.
+
+3. **Add the zero-point:** The rounded step count is measured relative to real `0.0`, but integer codes are numbered relative to the code range. Adding \\(Z\\) shifts the step count to the corresponding integer code. If \\(Z = 79\\), for example, a value that rounds to 128 steps above real `0.0` becomes code \\(128 + 79 = 207\\).
+
+4. **Clamp to the valid code range:** The resulting code must fit the available integer format. Clamping restricts it to \\([q_{\min}, q_{\max}]\\). A value that would produce a code below \\(q_{\min}\\) is assigned \\(q_{\min}\\); one that would produce a code above \\(q_{\max}\\) is assigned \\(q_{\max}\\).
+
+The order matters: rounding is applied to \\(r/S\\) before adding \\(Z\\). The rounding convention used here is round half to even (Chapter 2), and both this convention and the definition of clamping are recorded in Appendix C.
+
+The clamp operation is defined as:
+
+\\[
+\mathrm{clamp}(x, a, b) = \min(\max(x, a), b).
+\\]
+
+Here, \\(x\\) is the value being restricted, and \\(a\\) and \\(b\\) are its lower and upper bounds.
+
+Consider the running example, where \\(S \approx 0.0290196\\), \\(Z = 79\\), and the code range is UINT8, from 0 to 255. Quantizing the real value \\(r = 3.0\\) illustrates the four operations:
+
+\\[
+\frac{3.0}{0.0290196} \approx 103.38
+\\]
+
+Rounding gives 103. Adding the zero-point gives:
+
+\\[
+103 + 79 = 182.
+\\]
+
+Since 182 is within the valid UINT8 range, clamping does not change it. The final integer code is therefore:
+
+\\[
+q = 182.
+\\]
+
+The code does not store the original value 3.0 exactly. It identifies a grid point near 3.0, which we recover through dequantization.
+
+### Dequantization: Integer Codes to Real Values
+
+Dequantization maps an integer code back to its corresponding real-valued grid point:
 
 \\[
 \hat r = S(q - Z).
 \\]
 
-The result \\(\hat r\\) is the **reconstructed value**. The set of all reconstructed values, \\(S(q - Z)\\) for every code from \\(q_{\min}\\) to \\(q_{\max}\\), is the quantization grid of Chapter 3. The mapping is called **affine** because \\(\hat r\\) is a linear function of \\(q\\) plus a constant offset, \\(Sq - SZ\\). When \\(Z = 0\\) the offset disappears and the mapping is purely linear.
+The reconstructed value is written as \\(\hat r\\), rather than \\(r\\), because it is generally not identical to the original real value.
 
-Quantization is **many-to-one**. Every real value within half a step of a grid point maps to that grid point's code, so an entire interval of width \\(S\\) collapses onto one code, and dequantization returns the same \\(\hat r\\) for all of them. The difference between values inside that interval is lost permanently; no later computation can recover it from the codes. Chapter 6 measures the resulting error.
+The equation performs two operations:
+
+1. **Subtract the zero-point:** Calculate \\(q-Z\\). This gives the signed number of grid steps between the integer code and the code representing real `0.0`. A positive result means the code lies above zero; a negative result means it lies below zero.
+
+2. **Multiply by the scale:** Multiply the signed step count by \\(S\\) to convert it back into real-valued units.
+
+For the previous example, the integer code was 182:
+
+\\[
+\hat r = 0.0290196(182 - 79)
+\\]
+
+\\[
+\hat r = 0.0290196 \times 103 \approx 2.98902.
+\\]
+
+The original value was 3.0, but the reconstructed value is approximately 2.98902. The difference comes from rounding during quantization: the original value fell between two grid points, and the mapping selected the nearer one.
+
+This is an important distinction: **dequantization does not recover the original value. It recovers the real-valued grid point represented by the integer code.**
+
+The set of all possible reconstructed values,
+
+\\[
+S(q-Z), \qquad q \in [q_{\min}, q_{\max}],
+\\]
+
+forms the uniform quantization grid introduced in Chapter 3. Every valid integer code identifies exactly one point on this grid.
+
+The mapping is called **affine** because the reconstructed value is a linear function of the integer code plus a constant offset:
+
+\\[
+\hat r = Sq - SZ.
+\\]
+
+When \\(Z = 0\\), the offset vanishes and the mapping becomes purely linear:
+
+\\[
+\hat r = Sq.
+\\]
+
+### Why Quantization Is Many-to-One
+
+An important consequence of quantization is that multiple real values can produce the same integer code.
+
+Consider two real values, 1.50 and 1.51, on the running example's grid. Both are close enough to the same grid point that rounding assigns them code 131. Dequantizing either code produces the same reconstructed value:
+
+\\[
+\hat r = 0.0290196(131 - 79) \approx 1.50902.
+\\]
+
+The two original values have therefore collapsed into one representation:
+
+\\[
+1.50 \longrightarrow 131 \longleftarrow 1.51.
+\\]
+
+This happens because rounding assigns real values to their nearest grid points. Values sufficiently close to a particular grid point share its integer code. Away from halfway boundaries, each grid point receives real values within half a step on either side, an interval approximately \\(S\\) wide.
+
+Once those values have been converted to the same code, their original differences cannot be recovered through dequantization. Both reconstruct to the same \\(\hat r\\), regardless of where they originally fell within that interval.
+
+This loss of information is inherent to quantization, not a defect in its implementation. Chapter 6 examines the resulting quantization error and its effect on neural network accuracy.
 
 ## The Running Example: [−2.3, 5.1] in UINT8
 
-Part I follows one activation tensor whose observed range is \\([-2.3, 5.1]\\), quantized to UINT8 with \\(q_{\min} = 0\\) and \\(q_{\max} = 255\\). The parameters are
+We now apply the affine mapping to the running example used throughout Part I. Consider an activation tensor whose observed real-valued range is \\([-2.3, 5.1]\\). We want to represent its values using UINT8, which provides 256 integer codes, from \\(q_{\min}=0\\) to \\(q_{\max}=255\\).
+
+Our task is to find a scale and zero-point that allow this real-valued range to be represented on the available integer grid.
+
+### Calculating the Parameters
+
+We begin with the scale:
 
 \\[
-S = \frac{5.1 - (-2.3)}{255 - 0} = \frac{7.4}{255} \approx 0.0290196, \qquad
-Z = \mathrm{round}\left(0 - \frac{-2.3}{0.0290196}\right) = \mathrm{round}(79.257) = 79.
+S = \frac{r_{\max} - r_{\min}}{q_{\max} - q_{\min}}
+= \frac{5.1 - (-2.3)}{255 - 0}
+= \frac{7.4}{255}
+\approx 0.0290196.
 \\]
 
-Figure 4.1 shows the resulting mapping: code 79 stands for zero, 79 codes below it cover the negative part of the range and 176 codes above it cover the positive part.
+The scale tells us that moving from one integer code to the next changes the reconstructed real value by approximately \\(0.0290196\\).
+
+Next, we calculate the zero-point:
+
+\\[
+Z = \mathrm{round}\left(q_{\min} - \frac{r_{\min}}{S}\right)
+= \mathrm{round}\left(0 - \frac{-2.3}{0.0290196}\right)
+= \mathrm{round}(79.257)
+= 79.
+\\]
+
+The zero-point tells us that integer code 79 represents real `0.0`.
+
+Together, these parameters define the mapping:
+
+- Code 79 represents real `0.0`.
+- Codes below 79 represent negative real values.
+- Codes above 79 represent positive real values.
+- Each increase or decrease of one code changes the reconstructed value by approximately \\(0.0290196\\).
+
+There are 79 codes below the zero-point (0 through 78) and 176 codes above it (80 through 255). Including code 79, all 256 UINT8 codes are accounted for.
+
+### Understanding the Resulting Grid
+
+Figure 4.1 illustrates the resulting mapping between the real-valued range and the UINT8 code range.
 
 <img src="diagrams/ch04_fig_1.svg" alt="Affine mapping of real values to UINT8 codes, with zero at code 79." style="width:100%; height:auto; display:block;" />
-*Figure 4.1 — The affine mapping for the running example, \\(S \approx 0.0290196\\) and \\(Z = 79\\). The reconstructed endpoints differ slightly from the requested range \\([-2.3, 5.1]\\).*
 
-Quantizing and dequantizing a few values shows each part of the formula at work.
 
-| Real value \\(r\\) | \\(r / S\\) | Code \\(q\\) | Reconstructed \\(\hat r\\) | \\(\lvert \hat r - r \rvert\\) | What happens |
+*Figure 4.1 — The affine mapping for the running example, with \\(S \approx 0.0290196\\) and \\(Z = 79\\). Code 79 represents real `0.0`, dividing the UINT8 grid into 79 intervals below zero and 176 intervals above it. The reconstructed range \\([-2.29255, 5.10745]\\) differs slightly from the requested range \\([-2.3, 5.1]\\) because the zero-point must be an integer.*
+
+Notice that the reconstructed grid does not land exactly on both original endpoints. This happens because the calculated zero-point, 79.257, had to be rounded to the integer code 79.
+
+The resulting grid is anchored at real `0.0`, and its reconstructed values are:
+
+\\[
+\hat r = S(q-Z).
+\\]
+
+At the lowest and highest UINT8 codes, the reconstructed endpoints are:
+
+\\[
+\hat r_{\min} = 0.0290196(0-79)
+\approx -2.29255
+\\]
+
+\\[
+\hat r_{\max} = 0.0290196(255-79)
+\approx 5.10745.
+\\]
+
+The grid therefore covers approximately \\([-2.29255, 5.10745]\\), rather than exactly \\([-2.3, 5.1]\\).
+
+This is the small endpoint shift introduced when the zero-point is rounded. The grid has moved by approximately 0.257 of one step, which corresponds to about 0.00745 real-valued units. The shift remains within half a step, as expected from rounding to the nearest integer.
+
+### Quantizing and Reconstructing Values
+
+With \\(S\\) and \\(Z\\) established, we can now apply the quantization and dequantization equations to individual values.
+
+Table 4.1 follows seven real values through the mapping. It includes ordinary in-range values, real `0.0`, the two original range endpoints, and a value outside the range.
+
+| Real value \\(r\\) | \\(r/S\\) | Code \\(q\\) | Reconstructed \\(\hat r\\) | \\(\lvert \hat r-r\rvert\\) | What happens |
 |---|---|---|---|---|---|
 | 0.0 | 0 | 79 | 0.0 | 0 | Zero maps exactly to \\(Z\\) |
-| 3.7 | 127.5 | 207 | 3.71451 | 0.01451 | A tie in exact arithmetic, see the note below |
+| 3.7 | 127.5 | 207 | 3.71451 | 0.01451 | A tie in exact arithmetic; see the note below |
 | −2.3 | −79.257 | 0 | −2.29255 | 0.00745 | Lower endpoint, shifted |
 | 5.1 | 175.743 | 255 | 5.10745 | 0.00745 | Upper endpoint, shifted |
 | 6.0 | 206.757 | 255 (clamped from 286) | 5.10745 | 0.89255 | Clipped |
 | 1.50 | 51.689 | 131 | 1.50902 | 0.00902 | Rounded up |
 | 1.51 | 52.034 | 131 | 1.50902 | 0.00098 | Same code as 1.50 |
-*Table 4.1 — Quantizing and reconstructing values on the running UINT8 grid.*
 
-Table 4.1 shows the endpoint shift, clipping and many-to-one mapping. The two
-in-range endpoint errors are equal, 0.00745, because rounding \\(Z\\) from
-79.257 to 79 shifts the grid by \\(0.257\\) steps. The reconstructed grid
-covers \\([-2.29255, 5.10745]\\), not the requested \\([-2.3, 5.1]\\); the
-shift is at most half a step. The value 6.0 saturates at code 255 with an
-error about sixty times the largest in-range error. Values 1.50 and 1.51
-share a code.
+*Table 4.1 — Quantizing and reconstructing real values on the running UINT8 grid. Reconstructed values and errors are rounded for display.*
 
-> **Note:** \\(3.7/S\\) is an exact tie in real arithmetic. Floating-point
-> computation can move the quotient across 127.5 depending on how \\(S\\) is
-> computed, so rounding mode and the last bit of \\(S\\) can make two
-> implementations disagree on a few codes.
+Several important properties of affine quantization become visible in this table.
 
-Listing 4.1 implements the parameter computation and both directions of the mapping, and reproduces the codes in the table.
+**Real `0.0` is represented exactly.** Dividing by the scale produces zero, adding the zero-point gives code 79, and dequantizing that code returns real `0.0`.
+
+**Rounding introduces reconstruction error.** Consider 1.50. Dividing by the scale gives approximately 51.689 steps. Rounding selects 52, and adding the zero-point produces code 131. Dequantizing code 131 gives approximately 1.50902, not the original 1.50. The difference is the quantization error.
+
+**The original endpoints do not reconstruct exactly.** The values −2.3 and 5.1 map to the lowest and highest available codes, respectively. Their reconstructed values are approximately −2.29255 and 5.10745. Both endpoint errors are approximately 0.00745 because the zero-point rounding shifted the grid by the same amount relative to the requested boundaries.
+
+**Values outside the range are clipped.** The value 6.0 would produce code 286 before clamping. UINT8 cannot represent that code, so it is clamped to 255. Dequantization therefore returns approximately 5.10745, the highest reconstructed grid point. Unlike ordinary rounding error, this clipping error is large because the original value lies beyond the representable range.
+
+**Different real values can share one code.** Both 1.50 and 1.51 map to code 131. They therefore reconstruct to exactly the same value, approximately 1.50902. Their original difference is lost when they collapse into the same integer representation.
+
+> **Note:** In exact arithmetic, \\(3.7/S = 127.5\\), which is exactly halfway between two integer step counts. Under round half to even, 127.5 rounds to 128, producing code 207 after adding the zero-point. Floating-point computation can place the calculated quotient slightly above or below 127.5, depending on how the scale and division are evaluated. Consequently, implementations can disagree at this boundary even when they intend to use the same rounding convention. This is one reason numerical conventions and implementation details matter in quantization.
+
+### Implementing the Mapping in Python
+
+The following listing implements the parameter calculations and both directions of the affine mapping. It uses NumPy to perform the same operations as the mathematical equations.
 
 ```python
 import numpy as np
 
 def affine_qparams(r_min, r_max, q_min=0, q_max=255):
-    r_min, r_max = min(r_min, 0.0), max(r_max, 0.0)    # range must contain 0
+    r_min, r_max = min(r_min, 0.0), max(r_max, 0.0)
     S = (r_max - r_min) / (q_max - q_min)
     Z = int(np.clip(np.rint(q_min - r_min / S), q_min, q_max))
     return S, Z
 
 def symmetric_qparams(r_min, r_max, q_max=127):
-    alpha = max(abs(r_min), abs(r_max))                # largest magnitude
+    alpha = max(abs(r_min), abs(r_max))
     return alpha / q_max, 0
 
 def quantize(r, S, Z, q_min, q_max):
@@ -120,143 +387,682 @@ def quantize(r, S, Z, q_min, q_max):
 def dequantize(q, S, Z):
     return S * (q.astype(np.float64) - Z)
 
-S, Z = affine_qparams(-2.3, 5.1)                       # 0.0290196, 79
-r = np.array([0.0, 3.7, -2.3, 5.1, 6.0, 1.50, 1.51])
-q = quantize(r, S, Z, 0, 255)                          # running example codes
-print(q, dequantize(q, S, Z))
-```
+S, Z = affine_qparams(-2.3, 5.1)  # 0.0290196, 79
 
-*Listing 4.1 — Affine and symmetric quantization parameters, quantize and dequantize. The full file adds input validation, the degenerate all-zero range and the full-range symmetric variant. Full code: `code/ch04/affine_quant.py`.*
+r = np.array([0.0, 3.7, -2.3, 5.1, 6.0, 1.50, 1.51])
+q = quantize(r, S, Z, 0, 255)
+
+print(q)
+print(dequantize(q, S, Z))
+```
+*Listing 4.1 — Implementing affine and symmetric quantization parameters, quantization and dequantization. The complete file adds input validation, handling of the degenerate all-zero range and the full-range symmetric variant. Full code: `code/ch04/affine_quant.py`.*
+
+The code follows the mathematics in four steps:
+
+1. **`affine_qparams()` calculates the scale and zero-point.** It first ensures that the range includes real `0.0`, then calculates \\(S\\) and \\(Z\\). The zero-point is rounded and clamped to the valid code range.
+
+2. **`symmetric_qparams()` calculates symmetric parameters.** It finds the largest absolute range value, \\(\alpha\\), and uses it to calculate the scale for a symmetric signed grid with zero-point 0. This function is included for the symmetric quantization discussion later in the chapter; it is not used in the running example.
+
+3. **`quantize()` converts real values into integer codes.** It divides by the scale, rounds the resulting step counts, adds the zero-point, clamps to the valid code range and converts the result to an integer array.
+
+4. **`dequantize()` reconstructs real values.** It subtracts the zero-point from each integer code and multiplies the result by the scale. The calculation uses FP64 so that the reconstructed values are not unnecessarily restricted by a lower-precision output type.
+
+Running the example produces the following integer codes:
+
+```text
+[ 79 207   0 255 255 131 131]
+```
 
 ## Exact Zero
 
-The running example mapped 0.0 to code 79 and reconstructed it as exactly
-0.0. For any positive \\(S\\) and integer \\(Z\\) inside the code range,
+In the running example, real `0.0` maps to integer code 79 and reconstructs to exactly real `0.0`. This is not an accidental property of the example. It is guaranteed by the affine mapping whenever the scale is positive and the zero-point is a valid integer code.
+
+To see why, start with the quantization equation and substitute real `0.0`:
 
 \\[
-r = 0 \ \Longrightarrow\ q = \mathrm{round}(0/S) + Z = Z \ \Longrightarrow\ \hat r = S(Z - Z) = 0.
+r = 0 \ \Longrightarrow\ q = \mathrm{clamp}(\mathrm{round}(0/S) + Z, q_{\min}, q_{\max}) = Z.
 \\]
 
-This chain is the **exact-zero invariant**: real zero quantizes to the zero-point, and the zero-point dequantizes to real zero, with no error. It holds because \\(Z\\) was rounded to an integer when the parameters were computed, which moved the whole grid by a fraction of a step so that one grid point lands on zero. The endpoint shift of the previous section is the visible side of the same adjustment.
+Because \\(Z\\) is already within the valid code range, clamping does not change it. Now dequantize that code:
 
-Networks produce and consume zero in padding, ReLU outputs, masks and
-buffers. A convolution pads its input with zeros at the borders, and a
-quantized convolution pads with the code for zero. Suppose the running
-example's grid were left endpoint-aligned at \\(-2.3+kS\\). The nearest point
-to zero would be \\(-2.3+79S\approx-0.00745\\), and each padded position would
-contribute \\(-0.00745\\) times its weight. At a corner of a 3×3 convolution
-with 64 input channels, 5 × 64 = 320 taps are padded. The resulting error
-repeats along image borders; with the zero-point, padding contributes
-exactly nothing.
+\\[
+\hat r = S(Z - Z) = 0.
+\\]
 
-ReLU outputs zero for every negative input; in the quantized domain it
-becomes \\(\\max(q,Z)\\), an exact integer operation because zero is a code.
-Pruned weights, attention masks and zero-initialized buffers rely on the same
-invariant. Padding with code \\(Z\\) likewise adds no contribution after the
-zero-point correction.
+Real `0.0` therefore becomes integer code \\(Z\\) and reconstructs to exactly real `0.0`, with no quantization error.
 
-The invariant guarantees exactly one thing: zero itself is represented
-without error. Nearby values still round to neighboring codes, and the
-reconstructed endpoints move by up to half a step. The endpoint-anchored
-mapping \\(\\hat r=r_{\min}+qS\\) keeps endpoints exact but can miss zero. On a
-UINT8 grid over \\([-1,1]\\), its nearest points to zero are
-\\(\\pm0.0039\\).
+This property is called the **exact-zero invariant**:
+
+\\[
+\boxed{\text{Real } 0.0 \longrightarrow Z \longrightarrow \text{Real } 0.0}
+\\]
+
+Notice what this means: the integer code representing real zero `0.0` does not have to be integer 0. In the running UINT8 example, integer code 79 represents real `0.0`. The important requirement is that the code and zero-point agree, not that the stored integer itself is zero.
+
+Why does this matter? Neural networks use real zero in many operations. Padding, activation functions, masks and buffers all depend on zero having a precise meaning. If a quantized representation approximated zero with a small non-zero value, these operations could introduce errors even when the network explicitly intends to produce zero.
+
+### Why Exact Zero Matters in Convolution Padding
+
+Consider a convolution operating on an image. At the image boundaries, a convolution kernel extends beyond the available input pixels. These positions are treated as padding and are assigned real `0.0`.
+
+In floating-point computation, this is straightforward: the padded positions contain numerical zero, and their contributions to the convolution sum are zero.
+
+In quantized computation, however, the input tensor stores integer codes rather than real values. The runtime must therefore use the integer code that represents real `0.0`, which is the zero-point \\(Z\\).
+
+For the running example, \\(Z = 79\\). A quantized convolution must therefore represent padded input positions using code 79, not code 0.
+
+Why not use integer code 0? Because code 0 does not represent real `0.0` in this mapping. Its reconstructed value is:
+
+\\[
+\hat r = S(0-Z)
+\\]
+
+\\[
+\hat r = 0.0290196(0-79) \approx -2.29255.
+\\]
+
+Using integer code 0 for padding would therefore introduce an unintended negative input value instead of zero.
+
+To understand the consequence, recall that a convolution multiplies each input value by its corresponding weight and accumulates the products. A correctly padded position should contribute:
+
+\\[
+w \times 0 = 0,
+\\]
+
+where \\(w\\) is the corresponding weight.
+
+If integer code 0 is used instead of \\(Z\\), that position is interpreted as approximately \\(-2.29255\\), producing an unwanted contribution:
+
+\\[
+w \times (-2.29255).
+\\]
+
+These incorrect contributions can alter the convolution output, particularly near image boundaries where padding is present.
+
+Consider a \\(3 \times 3\\) convolution at a corner of an image, with 64 input channels. Five of the nine spatial positions lie outside the image and are padded. Across 64 channels, that means:
+
+\\[
+5 \times 64 = 320
+\\]
+
+padded input elements.
+
+If those elements are represented using the wrong integer code, their unwanted contributions enter the convolution accumulation. Using \\(Z\\) instead ensures that every padded element reconstructs to real `0.0` and contributes nothing.
+
+The implementation may explicitly fill padded positions with \\(Z\\) or handle out-of-bounds positions through boundary logic. Either way, the mathematical requirement is the same: **quantized padding must behave like real `0.0`, not like integer code 0.**
+
+### Exact Zero in Activations, Masks and Buffers
+
+Convolution padding is one example of why exact zero matters. The same requirement appears throughout neural network computation.
+
+**ReLU activations:** The ReLU function is defined as:
+
+\\[
+\mathrm{ReLU}(r) = \max(r, 0).
+\\]
+
+It replaces every negative input with real `0.0` while leaving positive inputs unchanged.
+
+In a quantized tensor using the same scale and zero-point, this operation becomes:
+
+\\[
+q_{\mathrm{out}} = \max(q_{\mathrm{in}}, Z).
+\\]
+
+Why does this work? Codes below \\(Z\\) represent negative values, code \\(Z\\) represents real `0.0`, and codes above \\(Z\\) represent positive values. An integer comparison against \\(Z\\) therefore performs the same operation as ReLU in real-valued space.
+
+For example, with \\(Z = 79\\):
+
+- Code 65 represents a negative value and becomes code 79.
+- Code 79 represents real `0.0` and remains unchanged.
+- Code 120 represents a positive value and remains unchanged.
+
+The operation does not need to convert the codes back to floating-point values, calculate ReLU and quantize them again. It can operate directly on the integer representation.
+
+**Attention masks and pruned weights:** Masks and pruning operations frequently use zero to suppress particular values or connections. If real `0.0` is represented exactly by \\(Z\\), these operations can preserve zero without introducing a small residual value.
+
+**Zero-initialized buffers:** Neural network runtimes also initialize buffers and intermediate storage with zero. In quantized tensors, those locations must be initialized with the corresponding zero-point rather than assuming that integer code 0 represents real `0.0`.
+
+Across all these operations, the same principle applies: the runtime must use the integer representation of real zero, which is \\(Z\\).
+
+### What If the Grid Does Not Preserve Exact Zero?
+
+It is useful to contrast affine quantization with a grid anchored directly to the lower endpoint of the real-valued range.
+
+Suppose we construct a UINT8 grid over \\([-2.3, 5.1]\\), starting at the lower endpoint:
+
+\\[
+\hat r = r_{\min} + qS.
+\\]
+
+This construction preserves the lower endpoint exactly, but it does not guarantee that real `0.0` is one of the grid points.
+
+For the running range, the nearest grid point to zero occurs at code 79:
+
+\\[
+\hat r = -2.3 + 79\left(\frac{7.4}{255}\right)
+\approx -0.00745.
+\\]
+
+The next grid point is approximately \\(0.022\\). Neither represents real `0.0` exactly.
+
+Consequently, padding that uses the nearest available grid point would introduce a small non-zero value instead of zero.
+
+The same issue appears in a simpler symmetric range. Consider an endpoint-anchored UINT8 grid over \\([-1,1]\\):
+
+\\[
+S = \frac{1-(-1)}{255} = \frac{2}{255}.
+\\]
+
+Because there are 255 intervals, the midpoint falls between codes 127 and 128 rather than on either code. Their reconstructed values are:
+
+\\[
+\hat r_{127} = -1 + 127\left(\frac{2}{255}\right)
+\approx -0.00392
+\\]
+
+\\[
+\hat r_{128} = -1 + 128\left(\frac{2}{255}\right)
+\approx 0.00392.
+\\]
+
+The nearest grid points to real `0.0` are therefore approximately \\(-0.00392\\) and \\(0.00392\\), neither of which is zero.
+
+Affine quantization makes a different choice. Instead of insisting that both endpoints align exactly, it adjusts the grid position so that one integer code represents real `0.0` exactly.
+
+This is the trade-off: **an endpoint-anchored grid preserves its chosen endpoints, while an affine grid prioritizes exact representation of zero.**
+
+The endpoint shift introduced by rounding the zero-point is usually small, but the exact-zero property is valuable throughout neural network computation. Padding, ReLU, masks, pruning and zero-initialized buffers can all rely on a precisely represented zero rather than an approximation.
 
 ## Asymmetric and Symmetric Quantization
 
-The zero-point formula allows \\(Z\\) to be any code. Restricting it gives two families of mapping with different strengths.
+The affine mapping allows the zero-point \\(Z\\) to take any valid integer code. This gives the quantization grid freedom to position real `0.0` wherever the observed range requires it.
+
+However, not every quantization scheme uses that freedom. Some schemes allow the zero-point to move freely, while others constrain it so that the grid is centered on zero.
+
+These choices give us two important quantization approaches:
+
+- **Asymmetric quantization** allows the zero-point to take the value determined by the observed range. The grid can shift to accommodate ranges that extend farther in one direction than the other.
+- **Symmetric quantization** centers the real-valued grid on zero. For signed integer formats, this is commonly achieved by fixing the zero-point at \\(Z=0\\).
+
+The difference is not simply a mathematical preference. It affects how efficiently the available integer codes represent a tensor and how much arithmetic a quantized kernel must perform.
 
 ### Asymmetric Quantization
 
-**Asymmetric** (or affine) quantization lets \\(Z\\) take whatever value the range dictates, so the grid can sit off-center and fit a lopsided range closely. The running example is asymmetric: 79 codes cover the negative part of \\([-2.3, 5.1]\\) and 176 cover the positive part, in proportion to their lengths. The case that motivates asymmetric quantization most strongly is a ReLU output, whose range is \\([0, r_{\max}]\\). On UINT8 the formula gives \\(Z = 0\\) and all 256 codes cover non-negative values; a ReLU6 output, for example, gets \\(S = 6/255 \approx 0.0235\\).
+Asymmetric quantization allows the zero-point \\(Z\\) to take whatever value the observed range requires, subject to the valid code range. This lets the grid allocate more codes to the negative or positive side when the real-valued range is uneven.
 
-Asymmetric quantization works equally well with signed codes. For the range \\([-3, 2]\\) on INT8, \\(S = 5/255 \approx 0.0196\\) and
+Consider the running example:
 
 \\[
-Z = \mathrm{round}\left(-128 - \frac{-3}{5/255}\right) = \mathrm{round}(-128 + 153) = 25,
+r_{\min}=-2.3,\qquad r_{\max}=5.1.
 \\]
 
-so code 25 represents zero, 153 codes cover \\([-3, 0)\\) and 102 codes cover \\((0, 2]\\).
+The negative range extends only 2.3 units below zero, while the positive range extends 5.1 units above zero. The grid therefore needs more codes to represent positive values than negative values if it is to use the available resolution efficiently.
+
+With UINT8, the zero-point is 79. This leaves 79 code intervals below zero and 176 above it. The grid is not centered on zero; it is positioned according to the relative sizes of the negative and positive ranges.
+
+This is the defining characteristic of asymmetric quantization: **the zero-point moves to accommodate the shape of the real-valued range rather than being forced to the center of the integer grid.**
+
+A particularly useful case is a ReLU output. ReLU removes negative values, so its output range is non-negative:
+
+\\[
+[r_{\min},r_{\max}] = [0,r_{\max}].
+\\]
+
+For UINT8, the zero-point becomes:
+
+\\[
+Z = \mathrm{round}\left(0-\frac{0}{S}\right)=0.
+\\]
+
+All 256 available codes can therefore represent non-negative values, from real `0.0` through the upper end of the range.
+
+For example, a ReLU6 activation has an output range of \\([0,6]\\). Its scale is:
+
+\\[
+S=\frac{6-0}{255-0}=\frac{6}{255}\approx 0.0235,
+\qquad Z=0.
+\\]
+
+Code 0 represents real `0.0`, code 255 represents approximately 6.0, and the intermediate codes divide the interval into 255 equal steps.
+
+Asymmetric quantization also works with signed integer formats. Signed codes do not require a symmetric real-valued range.
+
+Consider the range \\([-3,2]\\) on INT8, whose code range is \\([-128,127]\\). The scale is:
+
+\\[
+S=\frac{2-(-3)}{127-(-128)}
+=\frac{5}{255}
+\approx 0.0196.
+\\]
+
+The zero-point is:
+
+\\[
+Z=\mathrm{round}\left(-128-\frac{-3}{5/255}\right)
+=\mathrm{round}(-128+153)
+=25.
+\\]
+
+Code 25 represents real `0.0`. There are 153 code intervals below zero and 102 above it.
+
+This example demonstrates an important distinction: **asymmetric quantization does not require unsigned codes.** It can use UINT8 or INT8. What makes it asymmetric is the position of the real-valued grid relative to zero.
 
 ### Symmetric Quantization
 
-**Symmetric** quantization centers the grid on zero. It takes the largest magnitude in the range, \\(\alpha = \max(\lvert r_{\min} \rvert, \lvert r_{\max} \rvert)\\), quantizes over \\([-\alpha, \alpha]\\), and on a signed format fixes \\(Z = 0\\). In Part I, \\(\alpha\\) always denotes such a range magnitude; Appendix C lists the other meanings the symbol takes in later chapters. The common convention uses the **restricted range** \\([-127, 127]\\) for INT8 and sets
+Symmetric quantization takes a different approach. Instead of fitting the grid independently to the negative and positive endpoints, it centers the real-valued range on zero.
+
+First, it finds the largest absolute value in the observed range:
 
 \\[
-S = \frac{\alpha}{127}, \qquad Z = 0.
+\alpha=\max(\lvert r_{\min}\rvert,\lvert r_{\max}\rvert).
 \\]
 
-Restricting the range gives up code −128 so that the grid is exactly symmetric: every representable value has a representable negation, and the largest magnitude \\(\alpha\\) maps to \\(\pm 127\\). It also removes the largest product of two INT8 codes, \\((-128) \times (-128) = 16{,}384\\); two such products sum to 32,768, one past the INT16 maximum, which breaks kernels that add pairs of products in 16-bit registers, a corner case Chapter 7 examines. Some frameworks instead use the full range \\([-128, 127]\\) with \\(S = 2\alpha/255\\), which gains a fraction of a percent in resolution and loses exact symmetry. For INT4 the restricted range is \\([-7, 7]\\) with \\(S = \alpha/7\\).
+It then constructs a symmetric range:
 
-With \\(Z = 0\\), quantization reduces to \\(q = \mathrm{clamp}(\mathrm{round}(r/S), -127, 127)\\) and dequantization to \\(\hat r = Sq\\), a pure scaling. The general zero-point formula agrees: with \\(q_{\min} = -127\\) and \\(S = \alpha/127\\), it gives \\(Z = \mathrm{round}(-127 + \alpha/S) = 0\\).
+\\[
+[-\alpha,\alpha].
+\\]
+
+For signed INT8 quantization, a common convention uses the restricted integer range \\([-127,127]\\), rather than the full range \\([-128,127]\\).
+
+The scale and zero-point are:
+
+\\[
+S=\frac{\alpha}{127},\qquad Z=0.
+\\]
+
+Because the zero-point is zero, integer code 0 represents real `0.0`, and positive and negative integer codes represent corresponding positive and negative real values.
+
+For example, consider an observed range of \\([-2.3,5.1]\\). Its largest absolute value is:
+
+\\[
+\alpha=\max(2.3,5.1)=5.1.
+\\]
+
+Symmetric quantization therefore uses the range \\([-5.1,5.1]\\), giving:
+
+\\[
+S=\frac{5.1}{127}\approx 0.0401575,
+\qquad Z=0.
+\\]
+
+The largest positive and negative magnitudes map to codes \\(+127\\) and \\(-127\\), respectively.
+
+Why use the restricted range \\([-127,127]\\) instead of all INT8 codes?
+
+The answer is that this makes the integer grid exactly symmetric. Every positive code has a corresponding negative code:
+
+- Code \\(+1\\) represents the same magnitude as code \\(-1\\), but with the opposite sign.
+- Code \\(+127\\) represents the same magnitude as code \\(-127\\), but with the opposite sign.
+- Code 0 represents real `0.0`.
+
+The full INT8 range \\([-128,127]\\) does not have this property because there is no positive code \\(+128\\) to pair with \\(-128\\).
+
+Restricting the range therefore gives up one available code in exchange for exact symmetry.
+
+There is also a practical arithmetic consideration. The largest possible product of two restricted-range INT8 values is:
+
+\\[
+(-127)\times(-127)=16{,}129.
+\\]
+
+Two such products sum to 32,258, which remains within the positive INT16 maximum of 32,767.
+
+With the full INT8 range, the corresponding product is:
+
+\\[
+(-128)\times(-128)=16{,}384.
+\\]
+
+Two such products sum to 32,768, exceeding the INT16 maximum by one. This matters for kernels that accumulate pairs of products in 16-bit registers, a corner case examined in Chapter 7.
+
+Some frameworks instead use the full range \\([-128,127]\\), with:
+
+\\[
+S=\frac{2\alpha}{255}.
+\\]
+
+This uses all 256 codes and gains a small amount of resolution, but the resulting grid is no longer exactly symmetric: the negative and positive endpoints cannot have equal magnitudes.
+
+For INT4, the equivalent restricted-range convention uses \\([-7,7]\\), with:
+
+\\[
+S=\frac{\alpha}{7}.
+\\]
+
+With \\(Z=0\\), symmetric quantization also simplifies the general affine equations.
+
+Quantization becomes:
+
+\\[
+q=\mathrm{clamp}\left(\mathrm{round}\left(\frac{r}{S}\right),-127,127\right),
+\\]
+
+and dequantization becomes:
+
+\\[
+\hat r=Sq.
+\\]
+
+There is no need to add or subtract a nonzero zero-point. The mapping is simply a scaling between real values and integer codes.
+
+The general zero-point formula gives the same result. Substituting \\(q_{\min}=-127\\) and \\(S=\alpha/127\\):
+
+\\[
+Z=\mathrm{round}\left(-127-\frac{-\alpha}{\alpha/127}\right)
+\\]
+
+\\[
+Z=\mathrm{round}(-127+127)=0.
+\\]
+
+Symmetric quantization is therefore a special case of the general affine mapping in which the zero-point is fixed at zero for signed integer codes.
 
 ### Signedness and Symmetry Are Separate Choices
 
-Two decisions are easy to conflate. The first is **signedness**: which integers the codes denote, \\([0, 255]\\) for UINT8 or \\([-128, 127]\\) for INT8. Both offer 256 codes. The second is **symmetry**: whether the real-valued grid is centered on zero. Signed codes pair naturally with symmetric grids because \\(Z = 0\\) then sits in the middle of the code range, and unsigned codes pair naturally with non-negative data because \\(Z = 0\\) then sits at the bottom. Neither pairing is required.
+Two decisions are easy to confuse when discussing quantization: the signedness of the integer representation and the symmetry of the real-valued grid.
 
-The INT8 example over \\([-3, 2]\\) was asymmetric with signed codes. A
-symmetric grid on unsigned codes is also possible: for \\([-5.1, 5.1]\\) on
-UINT8, \\(S = 10.2/255 = 0.04\\), so code 128 represents zero and the grid is
-centered on it. The quotient \\(5.1/0.04\\) is an exact tie in real arithmetic;
-in FP64 it can land just below or above 127.5 depending on how \\(S\\) is
-computed. Frameworks that require symmetric UINT8 set \\(Z = 128\\) directly.
-Symmetric quantization places \\(Z\\) at the center of the code range: 0 for
-signed formats and 128 for UINT8. Some hardware supports only unsigned or
-only signed operands, and toolchains convert between the two by adding or
-subtracting 128 from both codes and zero-points, leaving reconstructed values
-unchanged.
+**Signedness** determines which integer codes are available:
+
+- UINT8 uses codes from 0 to 255.
+- INT8 uses codes from −128 to 127.
+
+Both formats provide 256 distinct integer codes.
+
+**Symmetry** determines how the real-valued grid is positioned relative to zero:
+
+- A symmetric grid is centered on real `0.0`.
+- An asymmetric grid allows the zero-point to move according to the observed range.
+
+These are independent choices. Signed integer codes do not automatically produce symmetric quantization, and unsigned integer codes do not prevent it.
+
+We have already seen an example of asymmetric quantization with signed codes: the INT8 range \\([-3,2]\\), where the zero-point is 25 rather than zero.
+
+Symmetric quantization can also use unsigned codes.
+
+Consider a symmetric real-valued range of \\([-5.1,5.1]\\) represented using UINT8. The scale is:
+
+\\[
+S=\frac{5.1-(-5.1)}{255}
+=\frac{10.2}{255}
+=0.04.
+\\]
+
+The zero-point is set to 128, so code 128 represents real `0.0`.
+
+The grid is centered on zero in real-valued space, even though its integer codes are unsigned.
+
+There is a small numerical detail here. The code range has 255 intervals, so its mathematical midpoint is 127.5, not an integer. The calculation of the zero-point from the general formula involves rounding:
+
+\\[
+Z=\mathrm{round}\left(0-\frac{-5.1}{0.04}\right)
+=\mathrm{round}(127.5).
+\\]
+
+Under round-half-to-even, this gives 128. Floating-point evaluation can affect the result if the quotient falls slightly above or below the exact tie. Frameworks that require symmetric UINT8 quantization commonly set \\(Z=128\\) directly.
+
+The important point is that signedness describes the integer codes, while symmetry describes the real-valued grid. Neither determines the other.
+
+Toolchains can also convert between signed and unsigned representations without changing the underlying real values. For example, adding 128 to both the integer codes and the zero-point converts an INT8 representation into its corresponding UINT8 representation. Subtracting 128 performs the reverse conversion.
+
+The reconstructed value remains unchanged because:
+
+\\[
+(q+128)-(Z+128)=q-Z.
+\\]
+
+The integer representation changes, but the distance from the zero-point—and therefore the represented real value—stays the same.
 
 ### Comparing the Two on the Running Example
 
-For the running example, symmetric quantization sets \\(\alpha = 5.1\\) and \\(S = 5.1/127 \approx 0.0401575\\), about 1.38 times the asymmetric step of 0.0290196. The grid now spans \\([-5.1, 5.1]\\), but no data lies below −2.3. The codes from −127 to −58, 70 of the 255 in use, cover \\([-5.1, -2.3)\\) and never occur, so about 27% of the grid is spent on empty range.
+We can now compare asymmetric and symmetric quantization using the same running example, whose observed range is \\([-2.3,5.1]\\).
+
+Asymmetric quantization uses the observed range directly:
+
+\\[
+S_{\mathrm{asym}}=\frac{7.4}{255}\approx 0.0290196,
+\qquad Z_{\mathrm{asym}}=79.
+\\]
+
+Symmetric quantization instead expands the range to \\([-5.1,5.1]\\):
+
+\\[
+S_{\mathrm{sym}}=\frac{5.1}{127}\approx 0.0401575,
+\qquad Z_{\mathrm{sym}}=0.
+\\]
+
+The symmetric scale is approximately 1.38 times larger:
+
+\\[
+\frac{S_{\mathrm{sym}}}{S_{\mathrm{asym}}}
+\approx 1.38.
+\\]
+
+This means adjacent reconstructed values are farther apart under symmetric quantization. The symmetric grid therefore provides coarser resolution for this particular range.
+
+Why does this happen? The original data extends only to −2.3 on the negative side, but symmetric quantization must also accommodate values down to −5.1 to maintain equal positive and negative limits.
+
+The additional negative range contains no observed data. As a result, part of the available code range is spent representing values that the tensor never reaches.
+
+Specifically, codes from −127 through approximately −58 represent values below −2.3. These are unused for the observed data, accounting for about 27% of the 255 intervals on the symmetric grid.
+
+The practical effect can be seen by quantizing the same three values with both schemes:
 
 | Real value | Asymmetric reconstruction | Error | Symmetric reconstruction | Error |
 |---|---|---|---|---|
 | 0.5 | code 96, 0.49333 | 0.00667 | code 12, 0.48189 | 0.01811 |
 | 1.5 | code 131, 1.50902 | 0.00902 | code 37, 1.48583 | 0.01417 |
 | 3.0 | code 182, 2.98902 | 0.01098 | code 75, 3.01181 | 0.01181 |
-*Table 4.2 — Asymmetric and symmetric reconstructions on three values.*
 
-Table 4.2 shows smaller asymmetric errors for these values: nearly three times
-smaller for 0.5 and 7% smaller for 3.0. Individual errors depend on each
-value's position relative to the nearest grid point, so three values cannot
-establish which scheme is more accurate. The systematic difference is the
-step size: Chapter 6 shows typical rounding error scales with the step, and
-the symmetric step here is 1.38 times larger. For a range nearly symmetric
-about zero, the two schemes have nearly equal steps.
+*Table 4.2 — Asymmetric and symmetric reconstructions of three real values from the running example.*
+
+For these three values, asymmetric quantization produces smaller reconstruction errors. The difference is particularly noticeable for 0.5, where the asymmetric error is approximately 0.00667 compared with 0.01811 for symmetric quantization.
+
+However, three individual values are not enough to establish that one scheme will always be more accurate. Quantization error depends on where each value falls relative to its nearest grid point.
+
+The more general difference is the step size. The symmetric grid has a step approximately 1.38 times larger, so its rounding error can be larger. Chapter 6 examines this relationship in detail.
+
+When the observed range is already close to symmetric around zero, the two schemes have much more similar scales, and the resolution advantage of asymmetric quantization becomes smaller.
+
+The choice therefore depends on the data distribution and the requirements of the computation. Asymmetric quantization can use the available codes more efficiently for lopsided ranges, while symmetric quantization offers a simpler representation that can make integer arithmetic more efficient.
+
+### Implementing Asymmetric and Symmetric Quantization
+
+The difference between the two approaches becomes clearer when we calculate their parameters in Python using the same observed range.
+
+The following listing implements both schemes and applies them to the running example, \\([-2.3,5.1]\\). It uses UINT8 for asymmetric quantization and restricted-range INT8 for symmetric quantization.
+
+```python
+import numpy as np
+
+def affine_qparams(r_min, r_max, q_min=0, q_max=255):
+    r_min, r_max = min(r_min, 0.0), max(r_max, 0.0)
+    S = (r_max - r_min) / (q_max - q_min)
+    Z = int(np.clip(np.rint(q_min - r_min / S), q_min, q_max))
+    return S, Z
+
+def symmetric_qparams(r_min, r_max, q_max=127):
+    alpha = max(abs(r_min), abs(r_max))
+    return alpha / q_max, 0
+
+def quantize(r, S, Z, q_min, q_max):
+    return np.clip(
+        np.rint(r / S) + Z, q_min, q_max
+    ).astype(np.int32)
+
+def dequantize(q, S, Z):
+    return S * (q.astype(np.float64) - Z)
+
+
+# Running example
+r_min, r_max = -2.3, 5.1
+values = np.array([0.5, 1.5, 3.0])
+
+# Asymmetric UINT8
+S_a, Z_a = affine_qparams(r_min, r_max, 0, 255)
+q_a = quantize(values, S_a, Z_a, 0, 255)
+r_a = dequantize(q_a, S_a, Z_a)
+
+# Symmetric restricted-range INT8
+S_s, Z_s = symmetric_qparams(r_min, r_max)
+q_s = quantize(values, S_s, Z_s, -127, 127)
+r_s = dequantize(q_s, S_s, Z_s)
+
+print("Asymmetric:")
+print(f"Scale: {S_a:.7f}, Zero-point: {Z_a}")
+print("Codes:", q_a)
+print("Reconstructed:", r_a)
+
+print("\nSymmetric:")
+print(f"Scale: {S_s:.7f}, Zero-point: {Z_s}")
+print("Codes:", q_s)
+print("Reconstructed:", r_s)
+```
+
+Listing 4.2 — Comparing asymmetric UINT8 and symmetric restricted-range INT8 quantization on the running example.
+
+Running the example produces:
+
+Asymmetric:
+Scale: 0.0290196, Zero-point: 79
+Codes: [ 96 131 182]
+Reconstructed: [0.49333 1.50902 2.98902]
+
+Symmetric:
+Scale: 0.0401575, Zero-point: 0
+Codes: [12 37 75]
+Reconstructed: [0.48189 1.48583 3.01181]
+
+The same three real values produce different integer codes and reconstructed values because the two schemes use different scales and zero-points.
+
+In the asymmetric case, the grid uses the observed range directly, giving a smaller step size. In the symmetric case, the grid expands to \\([-5.1,5.1]\\), increasing the step size but keeping the positive and negative ranges balanced around zero.
+
+These results reproduce Table 4.2 and make the practical difference between the two approaches visible.
 
 ### Why W8A8 Weights Are Symmetric
 
-In integer W8A8 kernels, symmetric weights simplify the arithmetic. A linear
-layer computes dot products of weights and activations, and with dequantized
-operands each dot product is
+The distinction between asymmetric and symmetric quantization becomes especially important in integer W8A8 inference.
+
+W8A8 means that both weights and activations are represented using 8-bit integers. A linear layer or convolution then computes dot products between these quantized operands.
+
+To understand why symmetric weights are common, we need to look at the arithmetic performed by the kernel.
+
+Consider a dot product between a weight vector and an activation vector. Their reconstructed real values are:
 
 \\[
-\sum_{k} \hat w_k \hat x_k = S_w S_x \sum_{k} (q_{w,k} - Z_w)(q_{x,k} - Z_x),
+\hat w_k=S_w(q_{w,k}-Z_w)
 \\]
-
-where the subscripts \\(w\\) and \\(x\\) mark the weight and activation
-parameters. Expanding the product gives
 
 \\[
-\\sum_k q_{w,k}q_{x,k}
-- Z_x\\sum_k q_{w,k}
-- Z_w\\sum_k q_{x,k}
-+ K Z_w Z_x.
+\hat x_k=S_x(q_{x,k}-Z_x),
 \\]
 
-When \\(Z_w = 0\\), the last two terms vanish. The remaining
-\\(-Z_x \sum_k q_{w,k}\\) depends only on the weights, so preparation can
-precompute it per output channel and fold it into the bias. Chapter 7 shows
-that the bias is stored in the accumulator's integer units, at scale
-\\(S_w S_x\\), and derives the full kernel calculation. For weight-only
-kernels dequantize in floating point; a nonzero weight zero-point adds a
-small per-group correction, typically one FMA, without an
-activation-dependent reduction (Chapter 20).
+where the subscripts \\(w\\) and \\(x\\) identify the weight and activation scales and zero-points.
 
-When \\(Z_w \ne 0\\), the term \\(Z_w \sum_k q_{x,k}\\) depends on the activations and must be computed at run time. Its arithmetic cost is modest: the sum of activation codes is computed once per input row and shared by every output channel, so it adds \\(K\\) additions per row against the \\(K \times N\\) multiply-accumulates of a layer with \\(K\\) inputs and \\(N\\) outputs, plus one multiply-add per output. For a 4096 × 4096 layer that is about 0.05% more arithmetic. The larger cost is structural. The kernel needs an extra reduction pass over the activations and an extra term in its epilogue, the code that finishes each output after the main loop (Chapter 10), and the fast paths of many libraries and accelerators are written for \\(Z_w = 0\\) only.
+The dot product in real-valued space is:
 
-Weights also fit symmetric grids naturally. Trained weight tensors are roughly centered on zero, so \\(\lvert r_{\min} \rvert\\) and \\(r_{\max}\\) are close and the symmetric grid wastes little range. Activations are often lopsided, as ReLU outputs are, so asymmetric grids suit them better. The resulting pairing, symmetric weights with asymmetric activations, is the most common configuration in integer inference. Some stacks choose symmetric activations as well, accepting a coarser activation grid in exchange for a kernel with no correction terms at all.
+\\[
+\sum_k \hat w_k\hat x_k.
+\\]
+
+Substituting the quantization equations gives:
+
+\\[
+\sum_k \hat w_k\hat x_k
+=
+S_wS_x
+\sum_k(q_{w,k}-Z_w)(q_{x,k}-Z_x).
+\\]
+
+The scales \\(S_w\\) and \\(S_x\\) can be applied after the integer accumulation. The main computation therefore operates on integer codes and their zero-points.
+
+Expanding the product inside the summation gives:
+
+\\[
+\sum_k q_{w,k}q_{x,k}
+-Z_x\sum_k q_{w,k}
+-Z_w\sum_k q_{x,k}
++KZ_wZ_x,
+\\]
+
+where \\(K\\) is the number of elements in the dot product.
+
+This expression contains four terms. The first is the ordinary integer dot product. The remaining three correct for the zero-points so that the result corresponds to the original real-valued dot product.
+
+Now consider what happens when the weights use symmetric quantization.
+
+For symmetric INT8 weights:
+
+\\[
+Z_w=0.
+\\]
+
+Substituting this into the expanded expression eliminates two terms:
+
+\\[
+\sum_k q_{w,k}q_{x,k}
+-Z_x\sum_k q_{w,k}.
+\\]
+
+The remaining correction depends on the activation zero-point \\(Z_x\\) and the sum of the weight codes.
+
+This is useful because weights are fixed after model deployment. Their sums can therefore be calculated ahead of time, during model preparation, rather than repeatedly during inference.
+
+The resulting correction can be folded into the bias for each output channel. Chapter 7 explains how this bias is represented in the integer accumulator's units, using the product scale \\(S_wS_x\\), and derives the complete kernel calculation.
+
+Now consider the alternative: what if the weights also have a nonzero zero-point?
+
+When \\(Z_w\ne0\\), the expanded expression contains an additional term:
+
+\\[
+-Z_w\sum_k q_{x,k}.
+\\]
+
+Unlike the weight sum, the activation sum changes with each input. It cannot be calculated once during model preparation. The runtime must calculate it from the activation codes.
+
+The arithmetic cost is relatively small. For a layer with \\(K\\) inputs and \\(N\\) outputs:
+
+- The main dot products perform approximately \\(K\times N\\) multiply-accumulates per input row.
+- The activation sum requires approximately \\(K\\) additions per input row.
+- The resulting correction requires approximately one additional multiply-add per output.
+
+For a \\(4096\times4096\\) layer, this additional arithmetic is approximately:
+
+\\[
+\frac{4096+4096}{4096\times4096}
+\times100
+\approx 0.049\%.
+\\]
+
+The arithmetic overhead is therefore very small compared with the main matrix multiplication.
+
+The larger concern is the structure of the kernel. It needs an additional activation reduction and another correction term in its epilogue, the part of the kernel that finishes each output after the main accumulation loop (Chapter 10).
+
+Many optimized kernels and accelerator fast paths are designed around symmetric weights, with \\(Z_w=0\\). Supporting nonzero weight zero-points requires additional handling, even when the extra arithmetic itself is modest.
+
+There is another reason symmetric quantization works well for weights: their distributions are generally centered around zero. Trained weights commonly contain both positive and negative values with magnitudes that are reasonably balanced.
+
+As a result, choosing:
+
+\\[
+\alpha=\max(\lvert r_{\min}\rvert,\lvert r_{\max}\rvert)
+\\]
+
+usually wastes relatively little range. Symmetric quantization can therefore represent weights efficiently while also simplifying the integer arithmetic.
+
+Activations are often different. ReLU outputs, for example, contain no negative values and can have a strongly asymmetric range. Allowing their zero-point to move can provide better resolution.
+
+This leads to a common W8A8 configuration:
+
+- **Weights:** INT8, symmetric quantization, usually with \\(Z_w=0\\).
+- **Activations:** UINT8 or INT8, often using asymmetric quantization, depending on the framework and hardware.
+
+The pairing combines efficient weight arithmetic with good activation resolution.
+
+Some toolchains instead use symmetric activations as well. This sacrifices some resolution for asymmetric activation distributions but simplifies the kernel further by eliminating activation zero-point correction terms.
+
+Table 4.3 summarizes common INT8 conventions used by major inference toolchains.
 
 | Toolchain (default INT8 path) | Activations | Weights |
 |---|---|---|
@@ -265,83 +1071,167 @@ Weights also fit symmetric grids naturally. Trained weight tensors are roughly c
 | ONNX Runtime static quantization | INT8, asymmetric by default, configurable | INT8, symmetric, per-tensor unless per-channel is requested |
 | TensorRT | INT8, symmetric | INT8, symmetric |
 | vLLM W8A8 INT8 | INT8, symmetric by default (asymmetric optional) | INT8, symmetric |
-*Table 4.3 — Common INT8 activation and weight conventions.*
 
-Table 4.3 compares default schemes of widely used toolchains; versions change
-defaults, so check the documentation for the version in use. TensorRT and
-vLLM quantize activations symmetrically, which simplifies their kernels;
-PyTorch, TensorFlow Lite and ONNX Runtime keep asymmetric activations.
-Appendix A profiles these tools further.
+*Table 4.3 — Common INT8 activation and weight conventions across inference toolchains. Defaults and supported configurations can vary by version, backend and execution path.*
+
+These conventions illustrate that there is no single quantization configuration shared by every toolchain. Some prioritize activation resolution, while others favor simpler integer arithmetic.
+
+The table describes common default paths rather than every supported configuration. Framework defaults and backend behavior change over time, so the documentation for the specific version and execution backend should always be checked.
+
+Appendix A examines these toolchains and their quantization conventions in greater detail.
 
 ## Quantization Parameters Are a Contract
 
-Once \\(S\\) and \\(Z\\) are chosen for a tensor, they become part of its type.
-The scale is stored as a floating-point number, the zero-point as an integer
-of the same type as the codes, and both travel with the tensor in the model
-file: ONNX attaches them to `QuantizeLinear` and `DequantizeLinear` nodes,
-TensorFlow Lite stores them in each tensor's quantization field, and compilers
-carry them in the intermediate representation (IR, Chapter 8) type of each
-value. Every kernel that reads the tensor interprets its codes through these
-numbers.
+So far, we have treated scale \\(S\\) and zero-point \\(Z\\) as the two values needed to quantize and reconstruct a tensor. In an actual inference system, these parameters have another important role: they tell every part of the system how to interpret the stored integer codes.
 
-The parameters form a contract. A kernel that reads code 200 under the wrong
-zero-point, or applies a neighboring tensor's scale, produces plausible but
-incorrect values without raising an error. A convolution whose output has
-scale \\(S_y\\) and zero-point \\(Z_y\\) must convert its internal results to
-that grid before writing, the requantization step of Chapter 9.
+Once \\(S\\) and \\(Z\\) are selected for a tensor, they become part of its representation. The integer codes alone are not enough to recover the original real-valued information. The system must also know the scale and zero-point associated with those codes.
 
-An ONNX quantize/dequantize (Q/DQ) graph stores these values as initializer
-tensors referenced by `QuantizeLinear` and `DequantizeLinear` nodes. Listing
-4.2 reads those initializers from a saved model. The same function accepts a
-path to a deployed model; the included demo builds a small example and reads
-its serialized parameters back.
+Consider an integer code of 200. Without knowing its scale and zero-point, we cannot determine which real value it represents. With one parameter pair, it might represent a value near 3.0; with another, it might represent a value near 5.0.
+
+The reconstruction formula makes this dependency explicit:
+
+\\[
+\hat r=S(q-Z).
+\\]
+
+The code \\(q\\) has meaning only in combination with its corresponding \\(S\\) and \\(Z\\).
+
+This is why quantization parameters must travel with the tensor rather than being treated as optional metadata.
+
+In a deployed model, these parameters are stored alongside the quantized tensor:
+
+- **ONNX** attaches scale and zero-point tensors to `QuantizeLinear` and `DequantizeLinear` nodes.
+- **TensorFlow Lite / LiteRT** stores quantization parameters in each tensor's quantization field.
+- **Compilers** carry quantization parameters in the intermediate representation (IR, Chapter 8) type associated with each value.
+
+The scale is stored as a floating-point number, while the zero-point is stored as an integer compatible with the quantized code representation.
+
+### Why the Parameters Must Match
+
+The parameters form a contract between the tensor and every operation that consumes it.
+
+A kernel reading a tensor must use the exact scale and zero-point associated with that tensor. If it applies the wrong zero-point or uses another tensor's scale, it reconstructs incorrect values even though the stored integer codes themselves are valid.
+
+The resulting error can be particularly difficult to detect because the output may still look numerically plausible. The computation can complete without raising an error, yet produce incorrect results throughout the network.
+
+The same requirement applies when a quantized operation produces a new tensor.
+
+For example, a convolution consumes quantized inputs and weights, performs its internal integer computation, and produces an output. That output has its own scale \\(S_y\\) and zero-point \\(Z_y\\).
+
+Before writing the result into the output tensor, the kernel must convert its accumulated integer result into the output tensor's quantization grid. This conversion is called **requantization**, which Chapter 9 examines in detail.
+
+The important point is that the output cannot simply reuse the input's parameters. Each tensor has its own quantization contract, and every operation must respect the contract of the tensor it reads or writes.
+
+### Reading Parameters from a Saved ONNX Model
+
+An ONNX quantize/dequantize (Q/DQ) graph makes this contract visible in the model file.
+
+The scale and zero-point are stored as initializer tensors referenced by `QuantizeLinear` and `DequantizeLinear` nodes. An initializer is a tensor containing a stored constant value, such as a scale or zero-point, rather than a value calculated dynamically during every inference.
+
+Listing 4.3 reads these initializers from a saved ONNX model and reports the parameters associated with each quantization node.
 
 ```python
 rows = read_qparams(model)
+
 for op, tensor, scale, zero, dtype, axis in rows:
-    print(f"{op}: {tensor} S={np.array2string(scale, precision=7)} "
-          f"Z={np.array2string(zero)}")
+    print(
+        f"{op}: {tensor} "
+        f"S={np.array2string(scale, precision=7)} "
+        f"Z={np.array2string(zero)}"
+    )
+
     axis_name = axis if axis is not None else "per-tensor"
     print(f"  dtype={dtype} axis={axis_name}")
 ```
+*Listing 4.3 — Read scales, zero-points, dtypes and axes from an ONNX Q/DQ model. Full code: `code/ch04/read_qparams.py`.*
 
-*Listing 4.2 — Read scales, zero-points, dtypes and axes from an ONNX Q/DQ
-model. Full code: `code/ch04/read_qparams.py`.*
+In the running example, the activation node reports:
 
-Listing 4.2 reports the activation node's parameters:
-`S=0.0290196`, `Z=79`, UINT8, per-tensor; the weight node reports four
-INT8 scales, zero-points of 0, and axis 0. The activation grid reconstructs
-the interval \\([-2.2925, 5.1075]\\). The node's tensor name and axis identify
-where each parameter contract applies.
+- Scale: \\(S=0.0290196\\)
+- Zero-point: \\(Z=79\\)
+- Data type: UINT8
+- Quantization: per-tensor
 
-In **static quantization**, activation parameters are fixed before deployment,
-typically from calibration (Chapter 12), and compiled into the model. In
-**dynamic quantization**, the runtime computes activation parameters from
-each input's observed range, at the cost of a reduction per tensor (Chapter
-15). Weight parameters stay fixed because deployed weights do not change.
-Either way, a quantized tensor carries codes and the contract for reading
-them.
+The weight node reports four INT8 scales, zero-points of 0, and axis 0.
 
-PyTorch's eager `torch.ao.quantization.quantize_dynamic` API is marked for
-migration to torchao's `quantize_` API; Chapter 15 describes the legacy
-workflow and migration target.
+These values are not arbitrary numbers stored for documentation. They are the parameters that the inference runtime must use to interpret the corresponding tensors.
 
+For the activation tensor, \\(S=0.0290196\\) and \\(Z=79\\) reconstruct the grid over approximately \\([-2.29255,5.10745]\\), matching the running example developed earlier in this chapter.
+
+The tensor name identifies which tensor the parameters belong to, while the axis indicates whether the parameters apply to the entire tensor or vary along a particular dimension. Chapter 5 examines per-channel and other finer-grained quantization schemes.
+
+### Static and Dynamic Quantization
+
+The parameters can be obtained at different stages of the inference workflow.
+
+In **static quantization**, activation parameters are determined before deployment, typically through calibration (Chapter 12). Once calculated, the scales and zero-points are stored in the model and reused during inference.
+
+In **dynamic quantization**, activation parameters are calculated at runtime from the observed input range. The runtime must examine the input values to determine their range and calculate the corresponding scale and zero-point. This introduces an additional reduction operation for each dynamically quantized tensor.
+
+Weight parameters generally remain fixed because deployed model weights do not change during inference.
+
+Regardless of when the parameters are calculated, the same rule applies: the integer codes must always be interpreted using their corresponding scale and zero-point.
+
+This is the central idea behind treating quantization parameters as a contract. The parameters define the meaning of the stored codes, and every operation in the inference pipeline must preserve that meaning.
+
+PyTorch's eager `torch.ao.quantization.quantize_dynamic` API is marked for migration to torchao's `quantize_` API. Chapter 15 describes the legacy workflow and migration target.
+
+## 2. Summary
+
+I've made this point-wise rather than repeating the chapter as a long paragraph. Each point reinforces one important concept.
+
+```markdown
 ## Summary
 
-The affine mapping uses scale \\(S=(r_{\max}-r_{\min})/(q_{\max}-q_{\min})\\)
-and zero-point \\(Z=\\mathrm{round}(q_{\min}-r_{\min}/S)\\), with the range
-extended to include zero. Quantization clamps \\(\\mathrm{round}(r/S)+Z\\) to
-the code range; dequantization computes \\(\\hat r=S(q-Z)\\). For the running
-example \\([-2.3,5.1]\\) on UINT8, \\(S\\approx0.0290196\\), \\(Z=79\\), and the
-reconstructed range is \\([-2.29255,5.10745]\\).
+This chapter developed the affine mapping used to represent real-valued tensors with integer codes. The key concepts are:
 
-Rounding \\(Z\\) to an integer guarantees the exact-zero invariant: real zero maps to code \\(Z\\) and back to exactly zero. Zero-padding, ReLU, sparsity and masking all depend on it, and the endpoint shift is its cost. Asymmetric quantization lets \\(Z\\) float to fit lopsided ranges; symmetric quantization fixes the grid's center at zero, with \\(S = \alpha/127\\) on the restricted INT8 range, or \\(Z = 128\\) on UINT8. Signedness and symmetry are independent choices.
+1. **Scale and zero-point define the mapping.** The scale \\(S\\) determines the spacing between adjacent reconstructed values, while the zero-point \\(Z\\) identifies the integer code representing real `0.0`.
 
-In integer W8A8 kernels, symmetric weights remove the
-activation-dependent correction term from dot products. The parameters are a
-contract shared by every consumer, fixed ahead of time in static quantization
-and computed per input in dynamic quantization. Chapter 5 applies multiple
-scale and zero-point pairs to channels, tokens and groups.
+2. **The parameters are calculated from the observed range.** For a real range \\([r_{\min},r_{\max}]\\) and integer code range \\([q_{\min},q_{\max}]\\):
+
+   \\[
+   S=\frac{r_{\max}-r_{\min}}{q_{\max}-q_{\min}}
+   \\]
+
+   \\[
+   Z=\mathrm{round}\left(q_{\min}-\frac{r_{\min}}{S}\right).
+   \\]
+
+   The real-valued range is extended to include zero before calculating the parameters, and the zero-point is clamped to the valid code range.
+
+3. **Quantization and dequantization perform opposite mappings.** Quantization converts a real value into an integer code:
+
+   \\[
+   q=\mathrm{clamp}\left(\mathrm{round}\left(\frac{r}{S}\right)+Z,\ q_{\min},q_{\max}\right).
+   \\]
+
+   Dequantization reconstructs the corresponding real value:
+
+   \\[
+   \hat r=S(q-Z).
+   \\]
+
+   Rounding selects the nearest grid point, while clamping saturates values that fall outside the representable range.
+
+4. **The zero-point guarantees exact representation of real zero.** Real `0.0` maps to integer code \\(Z\\), and dequantizing that code returns exactly `0.0`. This exact-zero invariant is important for zero-padding, ReLU, masks, sparse values and zero-initialized buffers. Its cost is that rounding the zero-point can shift the reconstructed endpoints by up to half a step.
+
+5. **Asymmetric quantization adapts to the observed range.** It allows the zero-point to take the position required by the range, making it useful for distributions that extend farther in one direction than the other, such as non-negative ReLU activations.
+
+6. **Symmetric quantization centers the grid on zero.** For restricted-range INT8, it uses \\([-127,127]\\), with:
+
+   \\[
+   S=\frac{\alpha}{127},\qquad Z=0,
+   \\]
+
+   where \\(\alpha=\max(\lvert r_{\min}\rvert,\lvert r_{\max}\rvert)\\). This gives an exactly symmetric grid and simplifies integer arithmetic, although it can waste codes when the observed range is strongly asymmetric.
+
+7. **Signedness and symmetry are independent choices.** UINT8 and INT8 describe the available integer codes, while symmetric and asymmetric describe how the real-valued grid is positioned relative to zero. Signed codes can be asymmetric, and unsigned codes can be symmetric.
+
+8. **Symmetric weights simplify W8A8 integer computation.** Setting the weight zero-point to zero eliminates correction terms that would otherwise depend on the activation values. Weight-dependent corrections can be precomputed and folded into the bias, making symmetric weights particularly suitable for optimized integer kernels.
+
+9. **Scale and zero-point form a contract for every quantized tensor.** Every operation must use the parameters associated with the tensor it reads or writes. Static quantization fixes activation parameters before deployment, while dynamic quantization calculates them at runtime.
+
+The next chapter builds on this foundation by applying multiple scale and zero-point pairs to different parts of a tensor, including individual channels, tokens and groups.
 
 ## Further Reading
 

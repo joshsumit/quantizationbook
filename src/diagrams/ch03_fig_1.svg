@@ -1,21 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 240">
-  <rect width="820" height="240" fill="#ffffff"/>
-  <g fill="#111111" font-family="Arial, Helvetica, sans-serif">
-    <text x="35" y="38" font-size="18">Eight codes divide the interval into seven equal steps</text>
-    <text x="60" y="93" font-size="14">Codes</text>
-    <text x="60" y="188" font-size="14">Real interval</text>
-    <text x="90" y="128" font-size="14">r_min</text>
-    <text x="685" y="128" font-size="14">r_max</text>
-    <text x="285" y="219" font-size="14">7 steps of size (r_max - r_min) / 7</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 195" width="760" height="195" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif">
+  <rect width="760" height="195" fill="#ffffff" />
+
+
+  <text x="380" y="24" text-anchor="middle" font-size="14" font-weight="600" fill="#1e293b">
+    Real axis with 8 grid points (codes 0..7)
+  </text>
+
+
+  <line x1="80" y1="88" x2="680" y2="88" stroke="#0f172a" stroke-width="2.5" />
+
+
+  <text x="66" y="59" text-anchor="end" font-size="12" font-weight="600" fill="#2563eb">code</text>
+
+
+
+  <line x1="80" y1="76" x2="80" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="80" cy="88" r="4.5" fill="#2563eb" />
+  <text x="80" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">0</text>
+  <text x="80" y="175" text-anchor="middle" font-size="13" font-style="italic" fill="#0f172a">r<tspan dy="3" font-size="10" font-style="normal">min</tspan></text>
+
+
+  <line x1="165.71" y1="76" x2="165.71" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="165.71" cy="88" r="4.5" fill="#2563eb" />
+  <text x="165.71" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">1</text>
+
+
+  <line x1="251.43" y1="76" x2="251.43" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="251.43" cy="88" r="4.5" fill="#2563eb" />
+  <text x="251.43" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">2</text>
+
+
+  <line x1="337.14" y1="76" x2="337.14" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="337.14" cy="88" r="4.5" fill="#2563eb" />
+  <text x="337.14" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">3</text>
+
+
+  <line x1="422.86" y1="76" x2="422.86" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="422.86" cy="88" r="4.5" fill="#2563eb" />
+  <text x="422.86" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">4</text>
+
+
+  <line x1="508.57" y1="76" x2="508.57" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="508.57" cy="88" r="4.5" fill="#2563eb" />
+  <text x="508.57" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">5</text>
+
+
+  <line x1="594.29" y1="76" x2="594.29" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="594.29" cy="88" r="4.5" fill="#2563eb" />
+  <text x="594.29" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">6</text>
+
+
+  <line x1="680" y1="76" x2="680" y2="100" stroke="#0f172a" stroke-width="2" />
+  <circle cx="680" cy="88" r="4.5" fill="#2563eb" />
+  <text x="680" y="59" text-anchor="middle" font-size="13" font-weight="600" fill="#2563eb">7</text>
+  <text x="680" y="175" text-anchor="middle" font-size="13" font-style="italic" fill="#0f172a">r<tspan dy="3" font-size="10" font-style="normal">max</tspan></text>
+
+
+  <g stroke="#64748b" stroke-width="1.2" fill="none">
+    <path d="M 83 108 L 83 115 L 162.71 115 L 162.71 108" />
+    <path d="M 168.71 108 L 168.71 115 L 248.43 115 L 248.43 108" />
+    <path d="M 254.43 108 L 254.43 115 L 334.14 115 L 334.14 108" />
+    <path d="M 340.14 108 L 340.14 115 L 419.86 115 L 419.86 108" />
+    <path d="M 425.86 108 L 425.86 115 L 505.57 115 L 505.57 108" />
+    <path d="M 511.57 108 L 511.57 115 L 591.29 115 L 591.29 108" />
+    <path d="M 597.29 108 L 597.29 115 L 677 115 L 677 108" />
   </g>
-  <g stroke="#111111" stroke-width="2">
-    <line x1="130" y1="100" x2="710" y2="100"/>
-    <line x1="130" y1="180" x2="710" y2="180"/>
-    <path d="M 130 90 v20 M 213 90 v20 M 296 90 v20 M 379 90 v20 M 462 90 v20 M 545 90 v20 M 628 90 v20 M 710 90 v20"/>
-    <path d="M 130 170 v20 M 213 170 v20 M 296 170 v20 M 379 170 v20 M 462 170 v20 M 545 170 v20 M 628 170 v20 M 710 170 v20"/>
+
+
+  <g font-size="12" fill="#475569" text-anchor="middle">
+    <text x="122.86" y="131">Δ</text>
+    <text x="208.57" y="131">Δ</text>
+    <text x="294.29" y="131">Δ</text>
+    <text x="380.00" y="131">Δ</text>
+    <text x="465.71" y="131">Δ</text>
+    <text x="551.43" y="131">Δ</text>
+    <text x="637.14" y="131">Δ</text>
   </g>
-  <g fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="13" text-anchor="middle">
-    <text x="130" y="78">0</text><text x="213" y="78">1</text><text x="296" y="78">2</text><text x="379" y="78">3</text>
-    <text x="462" y="78">4</text><text x="545" y="78">5</text><text x="628" y="78">6</text><text x="710" y="78">7</text>
-  </g>
+
+
+  <text x="380" y="158" text-anchor="middle" font-size="14" font-weight="600" fill="#475569">
+    7 equal steps (L − 1 = 7)
+  </text>
 </svg>
