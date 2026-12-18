@@ -1,0 +1,27 @@
+#mdbook-content:has(.book-cover) {
+    overflow-y: hidden;
+    padding-bottom: 0;
+}
+
+#mdbook-content:has(.book-cover) main {
+    height: calc(100vh - var(--menu-bar-height) - var(--page-padding));
+    display: grid;
+    place-items: center;
+}
+
+#mdbook-content:has(.book-cover) .nav-wrapper {
+    display: none;
+}
+
+.book-cover {
+    margin: 0;
+}
+
+.book-cover img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100vh - var(--menu-bar-height) - var(--page-padding));
+    width: auto;
+    height: auto;
+    object-fit: contain;
+}
