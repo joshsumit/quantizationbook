@@ -2,7 +2,7 @@
 
 Part I built the vocabulary for representing a tensor with integer codes. Chapter 4 explained how real values are mapped to integer codes using a scale \\(S\\) and a zero-point \\(Z\\). Chapter 5 examined how tensors can share quantization parameters, and Chapter 6 measured the rounding and clipping errors introduced by this mapping. Together, these chapters established how quantized values are represented and stored.
 
-However, representing a model with integer codes is only the first step toward efficient inference. To obtain the performance benefits of quantization, hardware must also perform the computations directly on these codes, rather than repeatedly converting them back to floating point. In a typical 8-bit inference path, this means multiplying INT8 or UINT8 values, accumulating their products in an integer register, and postponing the conversion back to a narrower representation until the computation is complete.
+However, representing a model with integer codes is only the first step toward efficient inference. To obtain the performance benefits of quantization, hardware must also perform the computations directly on these codes, rather than repeatedly converting them back to floating point. In a typical 8-bit inference path, the hardware multiplies INT8 or UINT8 values, then adds the products for each output into a wider integer accumulator, usually INT32. The products are not truncated to 8 bits. After the full dot product and any bias are complete, the result is converted to the output's 8-bit format.
 
 This chapter follows the integer codes from storage into computation. It introduces multiply-accumulate operations and matrix products, explains how convolution can be expressed using the same dot-product arithmetic, and derives the accumulator widths required to avoid overflow. It then develops the role of zero-points in integer arithmetic and shows how compilers combine constant correction terms with the bias before inference begins.
 
@@ -27,7 +27,7 @@ Y
 
 Each linear layer has its own weight matrix and bias vector, while ReLU has no learned parameters. Linear1 uses \\(W_1\\) and \\(b_1\\) to transform 512 input features into 256 hidden features. ReLU then replaces negative values with zero without changing the shape of the intermediate representation. Linear2 uses its own weight matrix \\(W_2\\) and bias vector \\(b_2\\) to transform the 256 hidden features into 64 output features.
 
-If the input contains \\(T\\) independent input vectors (or tokens), the input tensor has shape \\([T,512]\\). Linear1 produces an intermediate representation of shape \\([T,256]\\), ReLU preserves this shape, and Linear2 produces the final output of shape \\([T,64]\\).
+If the input contains \\(T\\) input vectors, each with 512 features, the input tensor has shape \\([T,512]\\). For a transformer, each vector can represent one token and its 512-dimensional features. Linear1 produces an intermediate representation of shape \\([T,256]\\), ReLU preserves this shape, and Linear2 produces the final output of shape \\([T,64]\\).
 
 Following the convention established in Appendix C, each linear layer computes
 
@@ -41,7 +41,7 @@ For the running example, \\(W_1\\) has shape \\([256,512]\\), with a correspondi
 
 The activation ranges used below are assumed to have been determined through calibration, which is discussed in Chapter 12. The scales and zero-points are given so that we can focus on the arithmetic performed after quantization.
 
-The input activation uses the same quantization parameters introduced in Part I. Its observed real-value range is [-2.3, 5.1], and it is represented using UINT8 with scale \\(S_x = 7.4/255 = 0.0290196\\) and zero-point \\(Z_x = 79\\) (Chapter 4).
+For the first layer, the input activation tensor \\(x\\) is quantized using the same parameters introduced in Part I. Its observed real-value range is [-2.3, 5.1], and it is represented using UINT8 with scale \\(S_x = 7.4/255 = 0.0290196\\) and zero-point \\(Z_x = 79\\) (Chapter 4). Here, “input activation” means the tensor entering a layer: \\(h\\), calculated by the first layer and ReLU, is the input activation to the second layer.
 
 Both layers use symmetric, per-output-channel INT8 weight quantization with the restricted integer range [-127, 127]. Symmetric quantization places real zero (\\(0.0\\)) at integer code zero, so every weight zero-point is \\(Z_w=0\\). Each row of the weight matrix corresponds to one output feature (or output channel) and has its own weight scale. Thus, each row of the weight matrix has its own weight scale, while the zero-point remains zero for every row.
 
@@ -67,11 +67,11 @@ the parameters needed to interpret those codes as real values.
 
 Table 7.1 establishes the quantization parameters used throughout the example. Two properties are particularly important for the integer arithmetic developed in this chapter.
 
-* First, the input activation uses asymmetric quantization, with a zero-point of 79. This means that real zero is represented by integer code 79 rather than 0. Asymmetric quantization is useful when the activation range is not centered around zero because it allows the available integer codes to cover that range more efficiently. In this example, the activation range is [-2.3, 5.1], which is not symmetric around zero.
+* First, **the input activation tensor is quantized asymmetrically**, with a zero-point of 79. This means that real zero is represented by integer code 79 rather than 0. Asymmetric quantization is useful when the activation range is not centered around zero because it allows the available integer codes to cover that range more efficiently. In this example, the activation range is [-2.3, 5.1], which is not symmetric around zero.
 
-* Second, the weights use symmetric quantization, with a zero-point of zero. Weight values commonly contain both positive and negative values, and symmetric quantization represents them around zero using a scale determined by the maximum absolute value. This also simplifies integer arithmetic because the hardware does not need to account for a nonzero weight zero-point.
+* Second, **the weights use symmetric quantization**, with a zero-point of zero. Weight values commonly contain both positive and negative values, and symmetric quantization represents them around zero using a scale determined by the maximum absolute value. This also simplifies integer arithmetic because the hardware does not need to account for a nonzero weight zero-point.
 
-Using asymmetric activations and symmetric weights is a common choice in 8-bit inference, but it is not mandatory. Other quantization schemes may use symmetric quantization for both activations and weights, or asymmetric quantization for both. The choice depends on the value distributions, accuracy requirements, and hardware support. In our running example, symmetric weights eliminate some of the zero-point correction terms, while the nonzero activation zero-point still requires a correction. We will derive these terms later in this chapter.
+Using asymmetric activations and symmetric weights is a common choice in 8-bit inference, but it is not mandatory. Other quantization schemes may use symmetric quantization for both activations and weights, or asymmetric quantization for both. The choice depends on the value distributions, accuracy requirements, and hardware support. In our running example, symmetric weights eliminate some of the zero-point correction terms, while the nonzero activation zero-point still requires a correction.
 
 Figure 7.1 follows the data through the two layers. Each linear layer accepts 8-bit integer codes, performs its dot products using integer arithmetic, and produces an INT32 accumulator. The accumulator is not yet the final 8-bit output: it represents the computed result at a different scale. The conversion back to the activation's quantized representation is the subject of Chapter 9.
 
@@ -104,11 +104,17 @@ a = 2 \times 5 + 3 \times 6 + 4 \times 7
 
 The computation consists of three MACs, starting from an accumulator value of zero. If a bias is present, the accumulator can instead start from that bias, giving \\(a=b+\sum_{k=1}^{K}x_kw_k\\).
 
-A linear layer uses dot products to compute its output features. Recall that its input matrix \\(X\\) has shape \\([T,K]\\), and its weight matrix \\(W\\) has shape \\([N,K]\\), where \\(T\\) is the number of input rows, \\(K\\) is the number of input features, and \\(N\\) is the number of output features. Each output element is the dot product of one input row and one weight row:
+A linear layer uses dot products to compute its output features. Recall that its input matrix \\(X\\) has shape \\([T,K]\\), and its weight matrix \\(W\\) has shape \\([N,K]\\), where \\(T\\) is the number of input rows, \\(K\\) is the number of input features, and \\(N\\) is the number of output features. Since \\(W\\) is stored with shape \\([N,K]\\), the matrix multiplication is \\(Y=XW^\top\\): transposing \\(W\\) gives it shape \\([K,N]\\), which is compatible with \\(X\\)'s shape \\([T,K]\\). Each output element is the dot product of one input row and one weight row:
 
-\\[
-Y_{t,n} = \sum_{k=1}^{K} X_{t,k}W_{n,k}.
-\\]
+$$
+Y\_{t,n} = \sum_{k=1}^{K} X\_{t,k}(W^\top)\_{k,n} = \sum_{k=1}^{K} X\_{t,k}W\_{n,k}.
+$$
+
+These terms refer to the same weight: transposing \\(W\\) swaps its row and column indices. The entry in row \\(k\\), column \\(n\\) of \\(W^\top\\) is the entry in row \\(n\\), column \\(k\\) of \\(W\\):
+
+$$
+(W^\top)\_{k,n} = W\_{n,k}
+$$
 
 The result is a matrix \\(Y\\) of shape \\([T,N]\\). Each input row produces \\(N\\) output features, and each output feature requires one dot product of length \\(K\\).
 
@@ -192,13 +198,13 @@ pitfall. Full code: `code/ch07/qconv2d_im2col.py`.*
 
 ## Bit Growth and Accumulator Width
 
-A quantized linear layer performs many integer multiplications and additions. Although the input values and weights may each occupy only 8 bits, their products and the sum of those products need more bits. Understanding how this happens is important because the accumulator must be wide enough to hold the final result without overflow.
+A quantized linear layer performs many integer multiplications and additions. Although the input values and weights may each occupy only 8 bits, their products and the sum of those products need more bits. The accumulator must be wide enough to hold the final result without overflow.
 
 Multiplying two \\(b\\)-bit integers can require up to \\(2b\\) bits to represent the product. Adding multiple products requires additional bits because the magnitude of the running sum increases as more products are accumulated. For a sum of \\(K\\) similarly bounded terms, the additional bit requirement grows approximately with \\(\lceil \log_2 K \rceil\\). This increase in the number of required bits is called **bit growth**.
 
-The exact product range depends on the signedness and range of the operands. Consider the following combinations:
+The exact product range depends on the signedness and range of the operands. Each range below lists the minimum and maximum possible result for the operation in that row. For full-range INT8 × INT8, the operands range from -128 to 127: the minimum product is \\((-128)\\times127=-16{,}256\\), and the maximum is \\((-128)\\times(-128)=16{,}384\\). Consider the following combinations:
 
-| Operands | Product range | Fits in INT16? |
+| Operands | Range (minimum, maximum) | Fits in INT16? |
 |---|---|---|
 | INT8 × INT8, restricted [-127, 127] | [-16,129, 16,129] | Yes |
 | INT8 × INT8, full range | [-16,256, 16,384] | Yes |
@@ -214,7 +220,6 @@ For example, two restricted INT8 × INT8 products can sum to at most \\(2 \times
 This corner case is one reason Chapter 4 introduced the restricted weight range [-127, 127]. Some SIMD instructions perform pairwise multiplication and addition, producing intermediate 16-bit sums. Restricting the weight range prevents this particular pairwise sum from exceeding the INT16 limit. In contrast, two UINT8 × INT8 products can already exceed INT16, which matters for an x86 instruction discussed in Chapter 11.
 
 ### Determining the Accumulator Width
-
 A linear layer does not stop after multiplying two values. It accumulates the products of all corresponding input and weight elements. The number of products is determined by the reduction length \\(K\\), which is the number of input features contributing to one output feature.
 
 Suppose each product has a maximum absolute value of \\(P_{\max}\\). In the worst case, all \\(K\\) products have the same sign and maximum magnitude. The maximum absolute value of their sum is therefore bounded by
@@ -226,22 +231,27 @@ A_{\max}=K \cdot P_{\max}.
 The accumulator must represent both positive and negative values up to this magnitude. A sufficient signed accumulator width is
 
 \\[
-\text{bits}_{\text{acc}}
-=
-1+\left\lceil \log_2(A_{\max}+1)\right\rceil .
+\text{bits}\_{\text{acc}} = 1+\left\lceil \log_2(A_{\max}+1)\right\rceil
 \\]
 
-The additional bit accounts for the sign. This formula provides a conservative width for a symmetric magnitude bound; the actual signed integer range has one additional negative value.
+
+The leading \\(1\\) reserves one bit for the sign. The \\(+1\\) inside the logarithm counts zero, because fitting \\(0\\) through \\(A_{\max}\\) takes \\(A_{\max} + 1\\) distinct values. For an \\(n\\)-bit two's-complement signed integer—which spans \\(-2^{n-1}\\) to \\(2^{n-1}-1\\)—sizing for \\(+A_{\max}\\) also covers \\(-A_{\max}\\) whenever \\(A_{\max} \le 2^{n-1}-1\\) (since \\(2^{n-1} > A_{\max}\\)). If your negative bound is more extreme than that, check \\(A_{\min}\\) explicitly.
+
+For example, INT8 represents values from \\(-128\\) to \\(127\\). If \\(A_{\max}=127\\), the symmetric bound requires values from \\(-127\\) to \\(+127\\). Substituting into the formula gives:
+
+$$
+\text{bits}_{\text{acc}} = 1+\left\lceil\log_2(128)\right\rceil = 1+7 = 8
+$$
+
+Thus, an 8-bit signed accumulator is sufficient for \\(A_{\max}=127\\), and because \\(2^{7} = 128 > 127\\), \\(-127\\) fits as well.
 
 Consider Linear1 in our running example. Its reduction length is \\(K=512\\), because each output feature is computed from 512 input features. The input activations use UINT8, with values between 0 and 255, while the weights use INT8, with values between -127 and 127.
 
-The largest possible absolute product is
+The largest UINT8 activation is 255. Although these weights are restricted to \\([-127,127]\\), we use 128 as a conservative bound for their absolute value because the full INT8 storage range includes \\(-128\\). The largest possible absolute product is therefore
 
 \\[
 P_{\max}=255\times128=32{,}640.
 \\]
-
-Here, we use 128 because the full INT8 storage range includes -128, even though our restricted weight quantization does not use that value. This gives a conservative bound.
 
 The maximum absolute sum is
 
@@ -298,7 +308,7 @@ Some instructions instead use **saturation**, which clamps an out-of-range resul
 
 Chapter 3 also used saturation when clipping real values to the ends of a quantization grid. Here, saturation refers specifically to the handling of arithmetic overflow inside an integer operation.
 
-Neither behavior preserves the correct result. Wraparound can produce a completely different value, while saturation discards the amount by which the result exceeded the limit. Both can silently introduce errors: integer arithmetic does not produce NaN or infinity to signal that an accumulator has overflowed.
+Neither behavior preserves the correct result. Wraparound can produce a completely different value, while saturation discards the amount by which the result exceeded the limit. Both can silently introduce errors: **integer arithmetic does not produce NaN or infinity to signal that an accumulator has overflowed.**
 
 Accumulator width is therefore a correctness requirement, not merely a performance choice. A kernel must guarantee that its intermediate and final sums fit within the selected accumulator type. Chapter 16 discusses this failure class under Numerical Overflow and shows how to detect it.
 

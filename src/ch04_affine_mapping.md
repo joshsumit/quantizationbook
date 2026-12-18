@@ -2,14 +2,14 @@
 
 Chapter 3 laid integer codes onto the real line as a uniform grid. It showed that grid step size trades range against resolution, that values outside the grid are clipped, and that a grid anchored to arbitrary endpoints often has no code for `0.0`. A runtime still needs a formula and saved parameters attached to each tensor—to map real values to codes and reconstruct them back.
 
-The **affine mapping** describes a uniform grid with two parameters, a real-valued **scale** and an integer **zero-point**, defining both quantization and dequantization from those two values. This chapter derives both parameters from a range, traces the Part I running example through exact-zero and asymmetric/symmetric mappings, and reads serialized parameters from a saved ONNX model.
+In mathematics, an affine transformation is a transformation that preserves relationships such as collinearity (points lying on the same straight line), even as positions are shifted or scaled. In this chapter, we focus on its one-dimensional form: scale, then shift. An affine mapping represents a uniform grid using a real-valued scale, which determines the spacing between grid points, and an integer zero-point, which identifies the integer code corresponding to real 0.0. Together, these parameters define how real values are mapped to integer codes and reconstructed. This chapter derives both parameters from a given range, traces the Part I running example through exact-zero and symmetric and asymmetric mappings, and examines how these parameters are serialized in a saved ONNX model.
 
 ## Scale and Zero-Point
 
 Chapter 3 established that quantization places integer codes on a uniformly spaced grid along the real-number line. Two decisions are needed to define that grid completely:
 
 - **How far apart should the grid points be?**
-- **Where should the grid sit relative to real zero?**
+- **Which integer code should represent real zero?**
 
 The **scale** \\(S\\) answers the first question. It is the real-valued width of one grid step—the step size \\(\Delta\\) introduced in Chapter 3, now given its standard name.
 
@@ -576,20 +576,11 @@ The endpoint shift introduced by rounding the zero-point is usually small, but t
 
 ## Asymmetric and Symmetric Quantization
 
-The affine mapping allows the zero-point \\(Z\\) to take any valid integer code. This gives the quantization grid freedom to position real `0.0` wherever the observed range requires it.
-
-However, not every quantization scheme uses that freedom. Some schemes allow the zero-point to move freely, while others constrain it so that the grid is centered on zero.
-
-These choices give us two important quantization approaches:
-
-- **Asymmetric quantization** allows the zero-point to take the value determined by the observed range. The grid can shift to accommodate ranges that extend farther in one direction than the other.
-- **Symmetric quantization** centers the real-valued grid on zero. For signed integer formats, this is commonly achieved by fixing the zero-point at \\(Z=0\\).
-
-The difference is not simply a mathematical preference. It affects how efficiently the available integer codes represent a tensor and how much arithmetic a quantized kernel must perform.
+The affine mapping allows the zero-point \\(Z\\) to take any valid integer code. This gives the quantization grid freedom to position real `0.0` wherever the observed range requires it. However, not every quantization scheme uses that freedom. Some schemes allow the zero-point to move freely, while others fix it at integer code zero, so that real 0.0 maps to integer 0.
 
 ### Asymmetric Quantization
 
-Asymmetric quantization allows the zero-point \\(Z\\) to take whatever value the observed range requires, subject to the valid code range. This lets the grid allocate more codes to the negative or positive side when the real-valued range is uneven.
+Asymmetric quantization chooses the zero-point \\(Z\\) from the observed minimum and maximum, subject to the valid integer-code range. This shifts the quantization grid to represent an uneven real-value range more efficiently.
 
 Consider the running example:
 
@@ -600,6 +591,15 @@ r_{\min}=-2.3,\qquad r_{\max}=5.1.
 The negative range extends only 2.3 units below zero, while the positive range extends 5.1 units above zero. The grid therefore needs more codes to represent positive values than negative values if it is to use the available resolution efficiently.
 
 With UINT8, the zero-point is 79. This leaves 79 code intervals below zero and 176 above it. The grid is not centered on zero; it is positioned according to the relative sizes of the negative and positive ranges.
+
+```text
+Real value:   -2.3                    0.0                                   5.1
+               |----------------------|-------------------------------------|
+UINT8 code:     0                     79                                    255
+                 <--- 79 intervals ---> <--------- 176 intervals --------->
+                                       ^
+                                   zero-point
+```
 
 This is the defining characteristic of asymmetric quantization: **the zero-point moves to accommodate the shape of the real-valued range rather than being forced to the center of the integer grid.**
 
@@ -646,11 +646,11 @@ Z=\mathrm{round}\left(-128-\frac{-3}{5/255}\right)
 
 Code 25 represents real `0.0`. There are 153 code intervals below zero and 102 above it.
 
-This example demonstrates an important distinction: **asymmetric quantization does not require unsigned codes.** It can use UINT8 or INT8. What makes it asymmetric is the position of the real-valued grid relative to zero.
+Asymmetric quantization can use either unsigned or signed integer codes; it is defined by the grid's offset from real zero, not by whether the codes are signed.
 
 ### Symmetric Quantization
 
-Symmetric quantization takes a different approach. Instead of fitting the grid independently to the negative and positive endpoints, it centers the real-valued range on zero.
+Instead of fitting the grid independently to the negative and positive endpoints, symmetric quantization centers the real-valued range on integer code zero.
 
 First, it finds the largest absolute value in the observed range:
 
@@ -689,17 +689,21 @@ S=\frac{5.1}{127}\approx 0.0401575,
 
 The largest positive and negative magnitudes map to codes \\(+127\\) and \\(-127\\), respectively.
 
-Why use the restricted range \\([-127,127]\\) instead of all INT8 codes?
+```text
+Real value: -5.1               0.0               +5.1
+             |------------------|------------------|
+INT8 code:  -127                0                 +127
+                                ^
+                            zero-point
+```
 
-The answer is that this makes the integer grid exactly symmetric. Every positive code has a corresponding negative code:
+Symmetric quantization uses the restricted INT8 range \\([-127,127]\\), rather than the full range \\([-128,127]\\), to make the integer grid exactly symmetric: every positive code has a corresponding negative code:
 
 - Code \\(+1\\) represents the same magnitude as code \\(-1\\), but with the opposite sign.
 - Code \\(+127\\) represents the same magnitude as code \\(-127\\), but with the opposite sign.
 - Code 0 represents real `0.0`.
 
-The full INT8 range \\([-128,127]\\) does not have this property because there is no positive code \\(+128\\) to pair with \\(-128\\).
-
-Restricting the range therefore gives up one available code in exchange for exact symmetry.
+The full range is asymmetric because it includes \\(-128\\) but has no matching positive code \\(+128\\). This restriction gives up one available code in exchange for exact symmetry.
 
 There is also a practical arithmetic consideration. The largest possible product of two restricted-range INT8 values is:
 
@@ -717,13 +721,165 @@ With the full INT8 range, the corresponding product is:
 
 Two such products sum to 32,768, exceeding the INT16 maximum by one. This matters for kernels that accumulate pairs of products in 16-bit registers, a corner case examined in Chapter 7.
 
-Some frameworks instead use the full range \\([-128,127]\\), with:
+#### Framework Conventions
+
+Frameworks differ in whether symmetric INT8 weights can use code \\(-128\\).
+
+- **TensorFlow Lite (now LiteRT)** restricts symmetric INT8 weights to \\([-127,127]\\), with zero-point \\(Z=0\\).
+- **PyTorch `MinMaxObserver`**, configured with `dtype=torch.qint8`, `qscheme=torch.per_tensor_symmetric`, and the default `reduce_range=False`, uses the full integer range \\([-128,127]\\).
+- **TensorRT** uses signed INT8 codes in \\([-128,127]\\), with rounding and clipping. Its symmetric scale convention differs from the PyTorch `MinMaxObserver` calculation described above.
+- **OpenVINO Low Precision Transformations** support either signed INT8 interval, \\([-128,127]\\) or \\([-127,127]\\), according to the model's `FakeQuantize` output interval.
+
+#### Scale Calculation
+
+The scale calculation depends on the integer range and the quantization convention.
+
+Recall that \\(\alpha\\) is the maximum absolute magnitude of the observed real-valued range:
 
 \\[
-S=\frac{2\alpha}{255}.
+\alpha=\max(\lvert r_{\min}\rvert,\lvert r_{\max}\rvert).
 \\]
 
-This uses all 256 codes and gains a small amount of resolution, but the resulting grid is no longer exactly symmetric: the negative and positive endpoints cannot have equal magnitudes.
+The symmetric real-valued range extends from \\(-\alpha\\) to \\(+\alpha\\). Its total width is therefore:
+
+\\[
+\alpha-(-\alpha)=2\alpha.
+\\]
+
+**1. Restricted INT8 range \\([-127,127]\\)**
+
+The restricted integer range contains 254 intervals between its endpoints.
+
+The scale is:
+
+\\[
+S=\frac{2\alpha}{127-(-127)}
+=\frac{2\alpha}{254}
+=\frac{\alpha}{127}.
+\\]
+
+The integer endpoints represent:
+
+\\[
+-127S=-\alpha
+\\]
+
+\\[
++127S=+\alpha.
+\\]
+
+Both endpoints have equal magnitude, and zero maps exactly to zero.
+
+**2. Full INT8 range \\([-128,127]\\)**
+
+The full integer range contains 255 intervals between its endpoints.
+
+PyTorch's symmetric `MinMaxObserver` calculates the scale using the total real-valued width \\(2\alpha\\) and the 255 integer intervals:
+
+\\[
+S=\frac{2\alpha}{127-(-128)}
+=\frac{2\alpha}{255}.
+\\]
+
+With zero-point \\(Z=0\\), the integer endpoints represent:
+
+\\[
+-128S=-\frac{256\alpha}{255}
+\\]
+
+\\[
++127S=+\frac{254\alpha}{255}.
+\\]
+
+The negative endpoint has a slightly larger magnitude than the positive endpoint because the full integer range contains 128 negative codes but only 127 positive codes. Zero still maps exactly to zero.
+
+#### Numerical Examples
+
+Consider an observed real-valued range of \\([-1.0,1.0]\\).
+
+The maximum absolute magnitude is:
+
+\\[
+\alpha=\max(1.0,1.0)=1.0.
+\\]
+
+**Example 1: Restricted INT8 range \\([-127,127]\\)**
+
+1. Integer range: \\([-127,127]\\).
+
+2. Number of intervals: \\(254\\).
+
+3. Scale:
+
+   \\[
+   S=\frac{2}{254}=\frac{1}{127}\approx0.007874.
+   \\]
+
+4. Real value represented by code \\(-127\\):
+
+   \\[
+   -127S=-1.0.
+   \\]
+
+5. Real value represented by code \\(+127\\):
+
+   \\[
+   +127S=+1.0.
+   \\]
+
+6. Real value represented by code \\(0\\):
+
+   \\[
+   0S=0.0.
+   \\]
+
+**Example 2: Full INT8 range \\([-128,127]\\)**
+
+1. Integer range: \\([-128,127]\\).
+
+2. Number of intervals: \\(255\\).
+
+3. Scale:
+
+   \\[
+   S=\frac{2}{255}\approx0.007843.
+   \\]
+
+4. Real value represented by code \\(-128\\):
+
+   \\[
+   -128S=-\frac{256}{255}\approx-1.003922.
+   \\]
+
+5. Real value represented by code \\(+127\\):
+
+   \\[
+   +127S=\frac{254}{255}\approx0.996078.
+   \\]
+
+6. Real value represented by code \\(0\\):
+
+   \\[
+   0S=0.0.
+   \\]
+
+7. Quantizing the observed maximum \\(+1.0\\):
+
+   \\[
+   q=\mathrm{clamp}\left(
+   \mathrm{round}\left(\frac{1.0}{S}\right),
+   -128,127
+   \right).
+   \\]
+
+   Since \\(1.0/S=127.5\\), the result is clipped to code \\(127\\).
+
+   The dequantized value is:
+
+   \\[
+   \hat r=127S=\frac{254}{255}\approx0.996078.
+   \\]
+
 
 For INT4, the equivalent restricted-range convention uses \\([-7,7]\\), with:
 
