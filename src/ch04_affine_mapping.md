@@ -109,27 +109,40 @@ The calculated zero-point is not necessarily an integer. Rounding it to the near
 
 For example, suppose the calculated zero-point is \\(79.257\\). We must use \\(Z = 79\\), because there is no integer code 79.257.
 
-That small adjustment moves the grid by \\(0.257\\) of a step. The lower and upper reconstructed endpoints can consequently differ slightly from the original range boundaries.
-
-This is an intentional trade-off: **exact representation of zero takes priority over exact alignment of both range endpoints.** The running example later in this chapter demonstrates this shift numerically.
+Using \\(Z=79\\) shifts the grid by \\(0.257\\) of a step. Real zero remains exactly representable, but the lowest and highest integer codes may reconstruct to values slightly different from the original range limits. The running example later in this chapter calculates those reconstructed endpoint values.
 
 Two practical guardrails are also important:
 
-- **Include zero in the range:** The zero-point calculation assumes that real `0.0` lies within the range. Implementations therefore expand the observed bounds when necessary:
+- **Include real zero in the quantization range:** The observed tensor values may all be positive or all negative, so their range may not contain `0.0`. Before calculating the scale and zero-point, extend the range of values the quantizer will represent to include `0.0`:
 
   \\[
   r_{\min} \leftarrow \min(r_{\min}, 0), \qquad
   r_{\max} \leftarrow \max(r_{\max}, 0).
   \\]
 
-  For example, if a tensor contains only values between \\(0.5\\) and \\(3.0\\), the quantization range becomes \\([0, 3.0]\\). This ensures that zero has a valid code.
+  For example:
+
+  - **Positive-only observed range:** \\([0.5, 3.0]\\)
+
+    \\[
+    r_{\min} = \min(0.5, 0) = 0, \qquad
+    r_{\max} = \max(3.0, 0) = 3.0.
+    \\]
+
+    The expanded quantization range is \\([0, 3.0]\\).
+
+  - **Negative-only observed range:** \\([-3.0, -0.5]\\)
+
+    \\[
+    r_{\min} = \min(-3.0, 0) = -3.0, \qquad
+    r_{\max} = \max(-0.5, 0) = 0.
+    \\]
+
+    The expanded quantization range is \\([-3.0, 0]\\). In both cases, the expanded range includes zero, so zero has a valid code.
 
 - **Clamp \\(Z\\) to valid codes:** The rounded zero-point is clamped to \\([q_{\min}, q_{\max}]\\), ensuring that it always identifies a valid integer code.
 
-With these two parameters established, we can now define the actual operations that convert real values into integer codes and reconstruct them back.
-
-
-## Quantize and Dequantize
+## Quantization and Dequantization
 
 With the scale \\(S\\) and zero-point \\(Z\\) established, we can now define the two operations that make affine quantization work: **quantization** and **dequantization**.
 
@@ -186,7 +199,7 @@ Since 182 is within the valid UINT8 range, clamping does not change it. The fina
 q = 182.
 \\]
 
-The code does not store the original value 3.0 exactly. It identifies a grid point near 3.0, which we recover through dequantization.
+Code \\(182\\) represents the nearest available grid point to \\(3.0\\), not \\(3.0\\) exactly. Dequantizing it gives \\((182 - 79) \times 0.0290196 \approx 2.989\\), so the small difference is quantization error.
 
 ### Dequantization: Integer Codes to Real Values
 
@@ -1123,10 +1136,7 @@ The dot product in real-valued space is:
 Substituting the quantization equations gives:
 
 \\[
-\sum_k \hat w_k\hat x_k
-=
-S_wS_x
-\sum_k(q_{w,k}-Z_w)(q_{x,k}-Z_x).
+\sum_k \hat w_k\hat x_k = S_wS_x \sum_k(q_{w,k}-Z_w)(q_{x,k}-Z_x).
 \\]
 
 The scales \\(S_w\\) and \\(S_x\\) can be applied after the integer accumulation. The main computation therefore operates on integer codes and their zero-points.

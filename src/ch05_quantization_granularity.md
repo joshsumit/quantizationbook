@@ -44,7 +44,7 @@ This scale works for the entire matrix, but it is unnecessarily large for the ch
 
 For example, row 0 spans only \\(0.12 / 0.016535 \approx 7.3\\) quantization steps on either side of zero. Its weights therefore use codes from −7 to 7, just 15 of the 255 available codes. Row 2 uses an even narrower range, from −5 to 5. Only the row containing the largest weights makes full use of the available quantization range.
 
-Per-channel quantization addresses this problem by assigning a separate absmax scale to each output channel. The resulting scales are 0.000945, 0.003543, 0.000630, and 0.016535.
+Per-channel weight quantization addresses this problem by assigning a separate absmax scale to each output channel. The resulting scales are 0.000945, 0.003543, 0.000630, and 0.016535.
 
 Compared with the shared per-tensor scale, the step size for row 0 is now 17.5 times smaller. For row 1, it is 4.7 times smaller, and for row 2, it is 26.25 times smaller. Row 3 is unchanged because it already contains the largest weights.
 
@@ -98,11 +98,17 @@ Here, \\(t\\) identifies the input token, \\(o\\) identifies the output feature,
 
 The summation runs over all input features. Since their individual multiplication results are added together to produce one output value, this dimension is called the reduction dimension.
 
-Now consider what happens when we quantize the activations and weights using symmetric quantization. Each floating-point value is represented by an integer code multiplied by a scale. In this example, we use one scale for all input features belonging to the same token and one scale for all weights belonging to the same output feature. The quantized representations are therefore:
+Now that the dot product and its reduction dimension are defined, we can see how quantization granularity affects the computation. Under symmetric quantization, each real value is approximated by an integer code multiplied by a scale. Start with one activation scale per token and one weight scale per output feature; the quantized representations are:
 
 \\[ x_{t,k} \approx S_x[t]q_x[t,k], \qquad w_{o,k} \approx S_w[o]q_w[o,k]. \\]
 
 Here, \\(q_x[t,k]\\) and \\(q_w[o,k]\\) are the integer codes representing the original activation and weight values. The corresponding scales, \\(S_x[t]\\) and \\(S_w[o]\\), are shared across all input features of a token and all weights of an output feature, respectively. In other words, the activation scale depends on the token index \\(t\\), and the weight scale depends on the output feature index \\(o\\). Neither scale changes with the input feature index \\(k\\).
+
+Substituting these representations into the dot product gives:
+
+\\[ \begin{aligned} y_{t,o} &\approx \sum_{k=1}^{K} S_x[t]q_x[t,k] \cdot S_w[o]q_w[o,k] \\\\ &= S_x[t]S_w[o] \sum_{k=1}^{K}q_x[t,k]q_w[o,k]. \end{aligned} \\]
+
+Both scales can be factored out because neither changes across the reduction dimension \\(k\\). The remaining sum contains only integer codes, so the kernel can compute it as an integer dot product. The resulting accumulator is still in integer-code units. To express it in real units, multiply it once by the combined scale \\(S_x[t]S_w[o]\\); this is dequantization. If the output stays quantized for the next layer, this scale factor is folded into requantization (Chapter 9).
 
 We can also represent these quantized values using matrices. For the activations, all input features belonging to the same token share one scale. This means the same scale appears across the corresponding row of the scale matrix:
 
@@ -117,16 +123,6 @@ The same applies to the weight matrix. Each output feature has one scale, shared
 \\[ \underbrace{ \begin{bmatrix} w_{1,1} & w_{1,2} & w_{1,3} & w_{1,4} \\\\ w_{2,1} & w_{2,2} & w_{2,3} & w_{2,4} \end{bmatrix} }{W} \approx \underbrace{ \begin{bmatrix} S_w[1] & S_w[1] & S_w[1] & S_w[1] \\\\ S_w[2] & S_w[2] & S_w[2] & S_w[2] \end{bmatrix} }{S_W} \odot \underbrace{ \begin{bmatrix} q_w[1,1] & q_w[1,2] & q_w[1,3] & q_w[1,4] \\\\ q_w[2,1] & q_w[2,2] & q_w[2,3] & q_w[2,4] \end{bmatrix} }_{Q_W}. \\]
 
 Here, \\(\odot\\) denotes element-wise multiplication. The expanded scale matrices make it easier to see which elements share a scale. In practice, implementations store only the individual scale values, rather than repeating them across every row or column.
-
-Substituting the quantized representations into the original dot product gives:
-
-\\[ \begin{aligned} y_{t,o} &\approx \sum_{k=1}^{K} S_x[t]q_x[t,k] \cdot S_w[o]q_w[o,k] \\\\ &= S_x[t]S_w[o] \sum_{k=1}^{K}q_x[t,k]q_w[o,k]. \end{aligned} \\]
-
-Notice that both scales have moved outside the summation. This is possible because each scale remains the same across all \\(K\\) input features involved in the calculation.
-
-The remaining summation contains only integer codes. The kernel can multiply these codes and accumulate their products using an integer dot product. Once the integer result is available, it is multiplied by the activation and weight scales to obtain the approximate floating-point output.
-
-This is an important advantage: instead of applying the scales to every multiplication, the kernel applies their product just once to the final result.
 
 What happens if the scale changes across the input features?
 
